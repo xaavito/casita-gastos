@@ -151,3 +151,44 @@ test('a LAN session cookie is not Secure, so it works on plain http casa.lan', a
   const { r } = await login();
   assert.ok(!/;\s*Secure/i.test(r.headers.get('set-cookie')));
 });
+
+test('lists: anyone adds, the check records who did it, and lists stay apart', async () => {
+  const ana = (await login('a@test.com')).cookie, beto = (await login('b@test.com')).cookie;
+  assert.equal((await call('/api/items', { method: 'POST', cookie: ana, body: { list: 'otra', text: 'x' } })).status, 400);
+  assert.equal((await call('/api/items', { method: 'POST', cookie: ana, body: { list: 'tareas', text: '  ' } })).status, 400);
+  const tarea = await (await call('/api/items', { method: 'POST', cookie: ana, body: { list: 'tareas', text: 'Cambiar foco' } })).json();
+  assert.equal(tarea.created_by, 'a@test.com');
+  const done = await (await call(`/api/items/${tarea.id}`, { method: 'PUT', cookie: beto, body: { done: true } })).json();
+  assert.equal(done.done_by, 'b@test.com');
+  assert.ok(done.done_at);
+  const compras = await (await call('/api/items?list=compras', { cookie: ana })).json();
+  assert.ok(!compras.some(i => i.id === tarea.id));
+  const undone = await (await call(`/api/items/${tarea.id}`, { method: 'PUT', cookie: ana, body: { done: false } })).json();
+  assert.equal(undone.done_by, null);
+});
+
+test('several bought items become one expense, and go back to pending if it is deleted', async () => {
+  const { cookie } = await login();
+  const cats = await (await call('/api/categories', { cookie })).json();
+  const add = async text => (await (await call('/api/items', { method: 'POST', cookie, body: { list: 'compras', text } })).json()).id;
+  const ids = [await add('leche'), await add('pan'), await add('yerba')];
+  const open = await add('no comprado');
+  for (const id of ids) await call(`/api/items/${id}`, { method: 'PUT', cookie, body: { done: true } });
+  const body = { date: '2026-12-20', amount: 9000, category_id: cats[0].id, paid_by: 'a@test.com' };
+
+  /* an unchecked item cannot be billed */
+  assert.equal((await call('/api/expenses', { method: 'POST', cookie, body: { ...body, items: [ids[0], open] } })).status, 409);
+  const exp = await (await call('/api/expenses', { method: 'POST', cookie, body: { ...body, items: ids } })).json();
+  assert.equal(exp.items, 'leche, pan, yerba');
+  const linked = db.prepare('SELECT count(*) n FROM list_items WHERE expense_id = ? AND billed = 1').get(exp.id).n;
+  assert.equal(linked, 3);
+  assert.equal((await call(`/api/items/${ids[0]}`, { method: 'PUT', cookie, body: { done: false } })).status, 409);
+  assert.equal((await call('/api/expenses', { method: 'POST', cookie, body: { ...body, items: [ids[1]] } })).status, 409);
+
+  await call(`/api/expenses/${exp.id}`, { method: 'DELETE', cookie });
+  const back = db.prepare(`SELECT count(*) n FROM list_items WHERE id IN (${ids}) AND expense_id IS NULL AND billed = 0`).get().n;
+  assert.equal(back, 3);
+
+  assert.equal((await call('/api/items/billed', { method: 'POST', cookie, body: { ids: [ids[2]] } })).status, 200);
+  assert.equal(db.prepare('SELECT billed FROM list_items WHERE id = ?').get(ids[2]).billed, 1);
+});

@@ -51,6 +51,9 @@ Then it kept growing:
 - **Blue dollar rate** of the expense date, stored with every expense and shown small next to the amount.
 - **Utility bills typed by hand**: picking Luz, Gas or Agua asks for the bill's period, consumption,
   fixed and variable charge and taxes (IVA, municipal, ARBA). They feed the bills dashboard.
+- **Shopping and to-do lists**, shared: either person adds, checking an item records who did it. Bought
+  items wait to be billed; several of them (ten things from the supermarket) become one expense with
+  the note already filled in, or are marked as already paid.
 - **Summary**, month by month or year over year, filterable by category and by person:
   totals against the previous month and year, who put in how much and the 50/50 balance,
   breakdown by category and by payment method, 12-month and per-year charts.

@@ -84,6 +84,20 @@ const MIGRATIONS = [
    UPDATE categories SET color = '#d37295' WHERE name = 'Impuestos' AND color = '#5d6d7e';
    UPDATE categories SET color = '#a0cbe8' WHERE name = 'Servicios' AND color = '#16a085';
    UPDATE categories SET color = '#edc948' WHERE name = 'Auto' AND color = '#c0392b';`,
+  /* Shared shopping and to-do lists; bought items end up in one expense (billed) or are let go without one */
+  `CREATE TABLE list_items (
+     id INTEGER PRIMARY KEY,
+     list TEXT NOT NULL CHECK (list IN ('compras', 'tareas')),
+     text TEXT NOT NULL,
+     created_by TEXT NOT NULL,
+     created_at TEXT NOT NULL DEFAULT (datetime('now')),
+     done_by TEXT,
+     done_at TEXT,
+     expense_id INTEGER REFERENCES expenses(id) ON DELETE SET NULL,
+     billed INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE INDEX list_items_open ON list_items (list, done_at);
+   CREATE INDEX list_items_expense ON list_items (expense_id);`,
 ];
 
 export function openDb(path) {

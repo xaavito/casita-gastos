@@ -160,7 +160,27 @@ export function createApp(cfg = config) {
   }
 
   const EXPENSE_SELECT = `SELECT e.id, e.date, e.amount_cents / 100.0 AS amount, e.category_id, e.note, e.paid_by,
-    e.created_by, e.created_at, e.updated_at, e.details, e.blue, e.method, e.installments FROM expenses e`;
+    e.created_by, e.created_at, e.updated_at, e.details, e.blue, e.method, e.installments,
+    (SELECT group_concat(l.text, ', ') FROM list_items l WHERE l.expense_id = e.id) AS items FROM expenses e`;
+
+  const LISTS = new Set(['compras', 'tareas']);
+  const ITEM_SELECT = 'SELECT id, list, text, created_by, created_at, done_by, done_at, expense_id, billed FROM list_items';
+  const itemText = t => {
+    const text = String(t ?? '').trim();
+    if (!text || text.length > 120) throw fail(400, 'Escribí qué hay que anotar (hasta 120 letras)');
+    return text;
+  };
+  const itemIds = ids => {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every(Number.isInteger)) throw fail(400, 'Ítems inválidos');
+    return ids;
+  };
+  /* Bought items (done, not yet billed) get tied to the expense that paid for them */
+  function billItems(ids, expenseId) {
+    const ph = ids.map(() => '?').join(',');
+    const r = db.prepare(`UPDATE list_items SET expense_id = ?, billed = 1
+      WHERE id IN (${ph}) AND list = 'compras' AND done_at IS NOT NULL AND billed = 0`).run(expenseId, ...ids);
+    if (r.changes !== ids.length) throw fail(409, 'Algún ítem ya no está pendiente de cargar; actualizá la lista');
+  }
 
   const routes = {
     'GET /api/config': req => ({
@@ -229,11 +249,14 @@ export function createApp(cfg = config) {
     },
 
     'POST /api/expenses': async (req, res, user) => {
-      const vals = expenseInput(await readJson(req));
+      const b = await readJson(req);
+      const vals = expenseInput(b);
+      const items = b.items == null ? null : itemIds(b.items);
       const id = inTx(() => {
         const { lastInsertRowid } = db.prepare(`INSERT INTO expenses (date, amount_cents, category_id, note, paid_by, details, blue, method, installments, created_by)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...vals, user.email);
         syncBill(lastInsertRowid);
+        if (items) billItems(items, lastInsertRowid);
         return lastInsertRowid;
       });
       return expenseOut(db.prepare(`${EXPENSE_SELECT} WHERE e.id = ?`).get(id));
@@ -252,9 +275,51 @@ export function createApp(cfg = config) {
 
     'DELETE /api/expenses/:id': (req, res, user, id) => {
       inTx(() => {
+        db.prepare('UPDATE list_items SET expense_id = NULL, billed = 0 WHERE expense_id = ?').run(id);
         if (!db.prepare('DELETE FROM expenses WHERE id = ?').run(id).changes) throw fail(404, 'No existe');
         db.prepare('DELETE FROM bills WHERE number = ?').run(`manual-${id}`);
       });
+      return { ok: true };
+    },
+
+    /* Open items, plus bought ones still to bill, plus what was done in the last two weeks */
+    'GET /api/items': (req, res, user, _id, q) => {
+      const list = q.get('list');
+      if (!LISTS.has(list)) throw fail(400, 'Lista inválida');
+      return db.prepare(`${ITEM_SELECT} WHERE list = ? AND (done_at IS NULL OR (list = 'compras' AND billed = 0)
+        OR done_at >= datetime('now', '-14 days')) ORDER BY done_at IS NOT NULL, coalesce(done_at, created_at) DESC, id DESC`).all(list);
+    },
+
+    'POST /api/items': async (req, res, user) => {
+      const b = await readJson(req);
+      if (!LISTS.has(b.list)) throw fail(400, 'Lista inválida');
+      const { lastInsertRowid: id } = db.prepare('INSERT INTO list_items (list, text, created_by) VALUES (?, ?, ?)').run(b.list, itemText(b.text), user.email);
+      return db.prepare(`${ITEM_SELECT} WHERE id = ?`).get(id);
+    },
+
+    /* done: true records who checked it; unchecking is refused once it is part of an expense */
+    'PUT /api/items/:id': async (req, res, user, id) => {
+      const b = await readJson(req);
+      const item = db.prepare(`${ITEM_SELECT} WHERE id = ?`).get(id);
+      if (!item) throw fail(404, 'No existe');
+      if (b.text !== undefined) db.prepare('UPDATE list_items SET text = ? WHERE id = ?').run(itemText(b.text), id);
+      if (b.done === true && !item.done_at) db.prepare("UPDATE list_items SET done_by = ?, done_at = datetime('now') WHERE id = ?").run(user.email, id);
+      if (b.done === false && item.done_at) {
+        if (item.expense_id) throw fail(409, 'Ya está en un gasto: borrá o editá ese gasto primero');
+        db.prepare('UPDATE list_items SET done_by = NULL, done_at = NULL, billed = 0 WHERE id = ?').run(id);
+      }
+      return db.prepare(`${ITEM_SELECT} WHERE id = ?`).get(id);
+    },
+
+    'DELETE /api/items/:id': (req, res, user, id) => {
+      if (!db.prepare('DELETE FROM list_items WHERE id = ?').run(id).changes) throw fail(404, 'No existe');
+      return { ok: true };
+    },
+
+    /* Bought items that need no expense of their own (already paid elsewhere) */
+    'POST /api/items/billed': async req => {
+      const ids = itemIds((await readJson(req)).ids);
+      inTx(() => billItems(ids, null));
       return { ok: true };
     },
 

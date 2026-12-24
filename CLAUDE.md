@@ -65,6 +65,12 @@ home network ──HTTP──> nginx casa.lan :80 (LAN allow list) ──┘
   month or year mode, a set of series keys (`c<categoryId>`, or `s<service>` for luz/gas/agua whether imported or
   typed) and a payer, kept in `localStorage` (`casa.filters`). Year over year only compares months that have data
   in both years, per category too.
+- `list_items`: the shared Compras and Tareas lists (`list`), with `created_by`, and `done_by`/`done_at` set by
+  whoever checks an item. A checked Compras item stays "to bill" until it is tied to an expense (`POST
+  /api/expenses` with `items: [ids]`, several items in one expense) or let go without one (`POST
+  /api/items/billed`); both set `billed`. Deleting the expense sends its items back to "to bill", and an item in
+  an expense cannot be unchecked. `GET /api/items` returns open items, the ones to bill and the last 14 days of
+  done ones; the Listas screen polls it every 10 s so both phones stay in step.
 - `public/servicios.html` computes its KPIs and insight texts from `/api/services` on every load; rows typed by hand
   may lack fields, so comparisons only use the bills that have them.
 

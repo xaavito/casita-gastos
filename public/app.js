@@ -81,14 +81,15 @@ const loadScript = src => new Promise((ok, ko) => {
 /* Line icons drawn on a 24px grid */
 const ICON = {
   cargar: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  listas: '<path d="M10 6h11M10 12h11M10 18h11"/><path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/>',
   gastos: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
   resumen: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   servicios: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
   ajustes: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
 };
 const icon = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
-const TABS = [['cargar', 'Cargar'], ['gastos', 'Gastos'], ['resumen', 'Resumen'], ['servicios', 'Servicios'], ['ajustes', 'Ajustes']];
-const TITLES = { cargar: 'Cargar gasto', gastos: 'Gastos', resumen: 'Resumen', servicios: 'Luz, gas y agua', ajustes: 'Ajustes' };
+const TABS = [['cargar', 'Cargar'], ['listas', 'Listas'], ['gastos', 'Gastos'], ['resumen', 'Resumen'], ['servicios', 'Servicios'], ['ajustes', 'Ajustes']];
+const TITLES = { cargar: 'Cargar gasto', listas: 'Listas', gastos: 'Gastos', resumen: 'Resumen', servicios: 'Luz, gas y agua', ajustes: 'Ajustes' };
 const WITH_MONTH = new Set(['gastos', 'resumen']);
 
 function shell(tab) {
@@ -108,6 +109,7 @@ function shell(tab) {
 async function route() {
   if (!state.me) return;
   destroyCharts();
+  clearInterval(state.poll);
   const tab = location.hash.replace('#/', '') || 'cargar';
   const view = shell(TABS.some(t => t[0] === tab) ? tab : 'cargar');
   try { await (VIEWS[tab] ?? VIEWS.cargar)(view); }
@@ -115,13 +117,16 @@ async function route() {
 }
 
 /* ---------- expense form (used by "cargar" and the edit sheet) ---------- */
-function expenseForm(el, exp, onSaved) {
-  const v = { date: exp?.date ?? today(), category_id: exp?.category_id ?? null, paid_by: exp?.paid_by ?? state.me.email,
+/* preset (new expenses only): { category_id, note, items } when it comes from the shopping list */
+function expenseForm(el, exp, onSaved, preset = null) {
+  const v = { date: exp?.date ?? today(), category_id: exp?.category_id ?? preset?.category_id ?? null, paid_by: exp?.paid_by ?? state.me.email,
     method: exp?.method ?? null, installments: exp?.installments ?? null };
   el.innerHTML = `
     <div class="amount"><span>$</span><input id="f-amount" inputmode="decimal" autocomplete="off" placeholder="0"
       value="${exp ? esc(String(exp.amount).replace('.', ',')) : ''}" aria-label="Monto"></div>
     ${exp?.blue ? `<div class="small mute" style="margin-top:4px">Dólar blue ese día: ${money(exp.blue)} · US$ ${(exp.amount / exp.blue).toLocaleString('es-AR', { maximumFractionDigits: 0 })}</div>` : ''}
+    ${preset?.items ? `<div class="fromlist">🛒 Con ${preset.items.length} ${preset.items.length === 1 ? 'ítem' : 'ítems'} de la lista de compras</div>` : ''}
+    ${exp?.items ? `<div class="fromlist">🛒 De la lista: ${esc(exp.items)}</div>` : ''}
     <div class="row"><label class="f grow">Categoría</label><button type="button" class="link small" id="f-mng">Editar categorías</button></div>
     <div class="chips" id="f-cats"></div>
     <div id="f-bill"></div>
@@ -135,7 +140,7 @@ function expenseForm(el, exp, onSaved) {
       <span class="small mute" id="f-per"></span></div>
     <div class="grid2" style="gap:0 12px">
       <div><label class="f" for="f-date" id="f-date-l">Fecha</label><input class="in" type="date" id="f-date" value="${v.date}"></div>
-      <div><label class="f" for="f-note">Detalle (opcional)</label><input class="in" id="f-note" maxlength="300" placeholder="ej. verdulería" value="${esc(exp?.note ?? '')}"></div>
+      <div><label class="f" for="f-note">Detalle (opcional)</label><input class="in" id="f-note" maxlength="300" placeholder="ej. verdulería" value="${esc(exp?.note ?? preset?.note ?? '')}"></div>
     </div>
     <div style="margin-top:18px; display:grid; gap:8px">
       <button class="btn" id="f-save">${exp ? 'Guardar cambios' : 'Cargar gasto'}</button>
@@ -202,7 +207,7 @@ function expenseForm(el, exp, onSaved) {
     save.disabled = true;
     try {
       const body = { ...v, amount, date: el.querySelector('#f-date').value, note: el.querySelector('#f-note').value.trim(),
-        installments: v.method === 'credito' ? +el.querySelector('#f-cuotas').value : null };
+        installments: v.method === 'credito' ? +el.querySelector('#f-cuotas').value : null, ...(preset?.items ? { items: preset.items } : {}) };
       if (service()) {
         readBill();
         if (!bill.desde || !bill.hasta) { save.disabled = false; return toast('Poné el período de la factura', true); }
@@ -253,8 +258,27 @@ function itemHtml(e) {
   return `<button class="item" data-id="${e.id}">
     <span class="emo" style="background:${c.color}1f">${c.emoji}</span>
     <span class="grow"><div class="t">${esc(e.note || c.name)}</div>
-      <div class="s">${esc(c.name)}${e.details ? ` · ${shortDate(e.details.desde)} → ${shortDate(e.details.hasta)}` : ''} · pagó ${esc(userName(e.paid_by))}${e.method ? ` · ${METHODS[e.method][0]} ${esc(methodLabel(e))}` : ''}</div></span>
+      <div class="s">${e.items ? '🛒 ' : ''}${esc(c.name)}${e.details ? ` · ${shortDate(e.details.desde)} → ${shortDate(e.details.hasta)}` : ''} · pagó ${esc(userName(e.paid_by))}${e.method ? ` · ${METHODS[e.method][0]} ${esc(methodLabel(e))}` : ''}</div></span>
     <span class="num amt"><b>${money(e.amount, 2)}</b>${e.blue ? `<small>US$ ${(e.amount / e.blue).toLocaleString('es-AR', { maximumFractionDigits: 0 })} · blue ${money(e.blue)}</small>` : ''}</span></button>`;
+}
+
+function editItem(item, after) {
+  openSheet((el, close) => {
+    el.innerHTML = `<div class="row" style="margin-bottom:10px"><h2 class="grow">Editar</h2><button class="link" id="x">Cerrar</button></div>
+      <input class="in" id="i-text" maxlength="120" value="${esc(item.text)}">
+      <div class="small mute" style="margin-top:8px">Anotó ${esc(userName(item.created_by))}${item.done_by ? ` · lo hizo ${esc(userName(item.done_by))}` : ''}</div>
+      <div style="margin-top:18px;display:grid;gap:8px"><button class="btn" id="i-save">Guardar</button>
+        ${item.expense_id ? '' : '<button class="btn danger" id="i-del">🗑️ Borrar de la lista</button>'}</div>`;
+    el.querySelector('#x').onclick = close;
+    el.querySelector('#i-save').onclick = async () => {
+      try { await api(`/api/items/${item.id}`, { method: 'PUT', body: { text: el.querySelector('#i-text').value } }); close(); after(); }
+      catch (e) { toast(e.message, true); }
+    };
+    el.querySelector('#i-del')?.addEventListener('click', async () => {
+      try { await api(`/api/items/${item.id}`, { method: 'DELETE' }); close(); after(); }
+      catch (e) { toast(e.message, true); }
+    });
+  });
 }
 
 /* ---------- categories (from Ajustes or right from the expense form) ---------- */
@@ -570,6 +594,81 @@ const VIEWS = {
     };
     const fresh = () => expenseForm(view.querySelector('#form'), null, () => { fresh(); recent(); });
     fresh(); await recent();
+  },
+
+  async listas(view) {
+    let list = localStorage.getItem('casa.list') === 'tareas' ? 'tareas' : 'compras';
+    let items = [];
+    const skip = new Set(); /* bought items left out of the next expense */
+    const when = ts => {
+      const d = new Date(ts.replace(' ', 'T') + 'Z'), days = Math.round((new Date(today()) - new Date(d.toISOString().slice(0, 10))) / 864e5);
+      const hm = d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+      return days === 0 ? `hoy ${hm}` : days === 1 ? `ayer ${hm}` : d.toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' });
+    };
+    const sub = i => i.done_at ? `✓ ${esc(userName(i.done_by))} · ${when(i.done_at)}${i.expense_id ? ' · 🧾 en un gasto' : ''}`
+      : `anotó ${esc(userName(i.created_by))} · ${when(i.created_at)}`;
+    const row = i => `<div class="item li ${i.done_at ? 'done' : ''}" data-id="${i.id}">
+      <button class="check" data-check aria-label="${i.done_at ? 'Desmarcar' : 'Marcar como hecho'}">${i.done_at ? '✓' : ''}</button>
+      <span class="grow" data-edit><div class="t">${esc(i.text)}</div><div class="s">${sub(i)}</div></span></div>`;
+    const load = async () => { items = await api(`/api/items?list=${list}`); draw(); };
+    const draw = () => {
+      const pending = items.filter(i => !i.done_at);
+      const tobill = list === 'compras' ? items.filter(i => i.done_at && !i.billed) : [];
+      const done = items.filter(i => i.done_at && (list === 'tareas' || i.billed));
+      const chosen = tobill.filter(i => !skip.has(i.id));
+      const typed = view.querySelector('#l-text')?.value ?? '';
+      view.innerHTML = `<div class="lists">
+        <div class="seg" id="l-which"><button data-l="compras" class="${list === 'compras' ? 'on' : ''}">🛒 Compras</button>
+          <button data-l="tareas" class="${list === 'tareas' ? 'on' : ''}">✅ Tareas</button></div>
+        <form class="additem" id="l-add"><input class="in" id="l-text" maxlength="120" autocomplete="off" enterkeyhint="done"
+          placeholder="${list === 'compras' ? 'Anotá algo para comprar' : 'Anotá algo para hacer'}" value="${esc(typed)}">
+          <button class="btn">Anotar</button></form>
+        ${pending.length ? pending.map(row).join('') : `<div class="empty">${list === 'compras' ? 'No falta comprar nada' : 'No hay nada pendiente'} 🎉</div>`}
+        ${tobill.length ? `<div class="card tobill"><h2>Comprado, falta cargar el gasto</h2>
+          <div class="small mute">Tildá lo que se pagó junto y se carga como un solo gasto.</div>
+          ${tobill.map(i => `<label class="billrow"><input type="checkbox" data-sel="${i.id}" ${skip.has(i.id) ? '' : 'checked'}>
+            <span class="grow">${esc(i.text)}</span><span class="small mute">${sub(i)}</span></label>`).join('')}
+          <div class="grid2" style="gap:8px;margin:14px 0 0"><button class="btn" id="l-bill" ${chosen.length ? '' : 'disabled'}>Cargar gasto con ${chosen.length} ${chosen.length === 1 ? 'ítem' : 'ítems'}</button>
+            <button class="btn ghost" id="l-skip" ${chosen.length ? '' : 'disabled'}>Ya está pago, no cargar</button></div></div>` : ''}
+        ${done.length ? `<details class="donebox"><summary>${list === 'compras' ? 'Comprado' : 'Hecho'} en las últimas dos semanas (${done.length})</summary>${done.map(row).join('')}</details>` : ''}</div>`;
+      view.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { list = b.dataset.l; localStorage.setItem('casa.list', list); view.querySelector('#l-text').value = ''; load(); });
+      view.querySelector('#l-add').onsubmit = async e => {
+        e.preventDefault();
+        const inp = view.querySelector('#l-text'), text = inp.value.trim();
+        if (!text) return;
+        try { await api('/api/items', { method: 'POST', body: { list, text } }); inp.value = ''; await load(); view.querySelector('#l-text').focus(); }
+        catch (err) { toast(err.message, true); }
+      };
+      view.querySelectorAll('.li').forEach(r => {
+        const item = items.find(i => i.id === +r.dataset.id);
+        r.querySelector('[data-check]').onclick = async () => {
+          try { await api(`/api/items/${item.id}`, { method: 'PUT', body: { done: !item.done_at } }); await load(); }
+          catch (err) { toast(err.message, true); }
+        };
+        r.querySelector('[data-edit]').onclick = () => editItem(item, load);
+      });
+      view.querySelectorAll('[data-sel]').forEach(c => c.onchange = () => { c.checked ? skip.delete(+c.dataset.sel) : skip.add(+c.dataset.sel); draw(); });
+      view.querySelector('#l-bill')?.addEventListener('click', () => {
+        const names = chosen.map(i => i.text).join(', ');
+        const preset = { items: chosen.map(i => i.id), note: names.length > 300 ? names.slice(0, 299) + '…' : names,
+          category_id: state.categories.find(c => c.name === 'Súper' && !c.archived)?.id ?? null };
+        openSheet((el, close) => {
+          el.innerHTML = '<div class="row" style="margin-bottom:10px"><h2 class="grow">Cargar la compra</h2><button class="link" id="x">Cerrar</button></div><div id="frm"></div>';
+          el.querySelector('#x').onclick = close;
+          expenseForm(el.querySelector('#frm'), null, () => { close(); skip.clear(); load(); }, preset);
+        });
+      });
+      view.querySelector('#l-skip')?.addEventListener('click', async () => {
+        try { await api('/api/items/billed', { method: 'POST', body: { ids: chosen.map(i => i.id) } }); toast('Listo, no se carga gasto'); await load(); }
+        catch (err) { toast(err.message, true); }
+      });
+    };
+    await load();
+    /* the other person may be adding things at the same time */
+    state.poll = setInterval(() => {
+      if (document.hidden || document.querySelector('.sheet-bg') || view.querySelector('#l-text')?.value) return;
+      load().catch(() => {});
+    }, 10000);
   },
 
   async gastos(view) {
