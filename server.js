@@ -1,0 +1,334 @@
+import { createServer } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { extname, join, normalize, resolve } from 'node:path';
+import { openDb } from './db.js';
+import { blueFor, createFx } from './fx.js';
+
+const ROOT = resolve(import.meta.dirname);
+const PUBLIC = join(ROOT, 'public');
+const config = {
+  port: Number(process.env.PORT ?? 8791),
+  host: process.env.HOST ?? '127.0.0.1',
+  dbPath: process.env.DB_PATH ?? join(ROOT, 'data', 'casa.db'),
+  googleClientId: process.env.GOOGLE_CLIENT_ID ?? '',
+  /* "mail:Nombre,mail:Nombre" — the only accounts allowed in */
+  users: (process.env.ALLOWED_USERS ?? '').split(',').filter(Boolean).map(s => {
+    const [email, name] = s.split(':').map(x => x.trim());
+    return { email: email.toLowerCase(), name: name || email };
+  }),
+  devLogin: process.env.DEV_LOGIN === '1' && process.env.NODE_ENV !== 'production',
+  /* Off by default: Google login everywhere. On, the home network only picks who you are (local testing) */
+  lanNoLogin: process.env.LAN_NO_LOGIN === '1',
+  secureCookie: process.env.COOKIE_SECURE === '1',
+  /* Fetch the blue dollar rate from public APIs; off in tests */
+  fx: process.env.FX !== '0',
+};
+const SESSION_DAYS = 90;
+
+export function createApp(cfg = config) {
+  const db = openDb(cfg.dbPath);
+  const fx = cfg.fx ? createFx(db) : null;
+  if (fx) { fx.refreshSoon(); setInterval(() => fx.refreshSoon(), 6 * 3600_000).unref(); }
+  const allowed = new Map(cfg.users.map(u => [u.email, u]));
+  const upsertUser = db.prepare(`INSERT INTO users (email, name, picture, last_login) VALUES (?, ?, ?, datetime('now'))
+    ON CONFLICT(email) DO UPDATE SET name = excluded.name, picture = coalesce(excluded.picture, picture), last_login = excluded.last_login`);
+  for (const u of cfg.users) db.prepare('INSERT OR IGNORE INTO users (email, name) VALUES (?, ?)').run(u.email, u.name);
+
+  const json = (res, status, body, headers = {}) => {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers });
+    res.end(JSON.stringify(body));
+  };
+  const fail = (status, message) => Object.assign(new Error(message), { status });
+
+  async function readJson(req) {
+    if (!/^application\/json/.test(req.headers['content-type'] ?? '')) throw fail(415, 'JSON expected');
+    let raw = '';
+    for await (const chunk of req) { raw += chunk; if (raw.length > 1e6) throw fail(413, 'Body too large'); }
+    try { return JSON.parse(raw || '{}'); } catch { throw fail(400, 'Invalid JSON'); }
+  }
+
+  /* Cloudflare always adds cf-connecting-ip, so its absence plus a private peer means the request came from the LAN */
+  function isLan(req) {
+    if (req.headers['cf-connecting-ip'] || req.headers['cf-ray']) return false;
+    const peer = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+    /* nginx on the same host passes the real client in X-Real-IP; only trust it from loopback */
+    const ip = isLoopback(peer) && req.headers['x-real-ip'] ? String(req.headers['x-real-ip']).replace(/^::ffff:/, '') : peer;
+    return isLoopback(ip) || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:)/i.test(ip);
+  }
+  const isLoopback = ip => ip === '::1' || ip.startsWith('127.');
+  const localLogin = req => cfg.devLogin || (cfg.lanNoLogin && isLan(req));
+
+  function sessionUser(req) {
+    const token = /(?:^|;\s*)sid=([A-Za-z0-9_-]+)/.exec(req.headers.cookie ?? '')?.[1];
+    if (!token) return null;
+    const row = db.prepare(`SELECT u.email, u.name, u.picture, s.kind FROM sessions s JOIN users u USING (email)
+      WHERE s.token = ? AND s.expires_at > datetime('now')`).get(token);
+    if (!row || !allowed.has(row.email)) return null;
+    if (row.kind === 'local' && !localLogin(req)) return null;
+    return { ...row, token };
+  }
+
+  function startSession(res, user, kind) {
+    upsertUser.run(user.email, user.name, user.picture ?? null);
+    const token = randomBytes(32).toString('base64url');
+    db.prepare(`INSERT INTO sessions (token, email, kind, expires_at) VALUES (?, ?, ?, datetime('now', '+${SESSION_DAYS} days'))`).run(token, user.email, kind);
+    const cookie = `sid=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${cfg.secureCookie && kind === 'google' ? '; Secure' : ''}`;
+    /* local sessions live on http://casa.lan, where a Secure cookie would never be stored */
+    json(res, 200, { email: user.email, name: user.name, picture: user.picture ?? null }, { 'set-cookie': cookie });
+  }
+
+  async function verifyGoogle(credential) {
+    if (!cfg.googleClientId) throw fail(500, 'GOOGLE_CLIENT_ID not configured');
+    const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+    if (!r.ok) throw fail(401, 'Invalid Google token');
+    const t = await r.json();
+    const issOk = t.iss === 'accounts.google.com' || t.iss === 'https://accounts.google.com';
+    if (t.aud !== cfg.googleClientId || !issOk || t.email_verified !== 'true' || Number(t.exp) * 1000 < Date.now())
+      throw fail(401, 'Invalid Google token');
+    return { email: t.email.toLowerCase(), name: t.given_name || t.name, picture: t.picture };
+  }
+
+  const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+  const isMonth = s => typeof s === 'string' && /^\d{4}-\d{2}$/.test(s);
+
+  function expenseInput(b) {
+    const amount = Math.round(Number(b.amount) * 100);
+    if (!Number.isFinite(amount) || amount <= 0) throw fail(400, 'Monto inválido');
+    if (!isDate(b.date)) throw fail(400, 'Fecha inválida');
+    if (!db.prepare('SELECT 1 FROM categories WHERE id = ?').get(b.category_id)) throw fail(400, 'Categoría inválida');
+    const paidBy = String(b.paid_by ?? '').toLowerCase();
+    if (!allowed.has(paidBy)) throw fail(400, 'Quién pagó: usuario inválido');
+    const { service } = db.prepare('SELECT service FROM categories WHERE id = ?').get(b.category_id);
+    const method = b.method || null;
+    if (method && !METHODS.has(method)) throw fail(400, 'Medio de pago inválido');
+    const installments = method === 'credito' && b.installments != null && b.installments !== '' ? Number(b.installments) : null;
+    if (installments !== null && !(Number.isInteger(installments) && installments >= 1 && installments <= 48)) throw fail(400, 'Cuotas inválidas');
+    const blue = blueFor(db, b.date);
+    if (blue === null) fx?.refreshSoon();
+    return [b.date, amount, b.category_id, String(b.note ?? '').slice(0, 300), paidBy,
+      service ? JSON.stringify(billDetails(b.details, service)) : null, blue, method, installments];
+  }
+
+  const METHODS = new Set(['efectivo', 'debito', 'credito', 'transferencia', 'mercadopago']);
+  const BILL_NUMBERS = ['consumo', 'fijo', 'variable', 'iva', 'municipal', 'provincial', 'otros_imp'];
+  function billDetails(d, service) {
+    if (!d || typeof d !== 'object') throw fail(400, 'Faltan los datos de la factura');
+    if (!isDate(d.desde) || !isDate(d.hasta) || d.desde > d.hasta) throw fail(400, 'Período inválido');
+    if (d.venc && !isDate(d.venc)) throw fail(400, 'Vencimiento inválido');
+    const out = { desde: d.desde, hasta: d.hasta, venc: d.venc || null };
+    for (const k of BILL_NUMBERS) {
+      if (d[k] === null || d[k] === undefined || d[k] === '') { out[k] = null; continue; }
+      const n = Number(d[k]);
+      if (!Number.isFinite(n) || n < 0) throw fail(400, `Valor inválido: ${k}`);
+      out[k] = n;
+    }
+    if (service === 'luz') {
+      if (d.tarifa && !/^R\d$/.test(d.tarifa)) throw fail(400, 'Tarifa inválida');
+      out.tarifa = d.tarifa || null;
+    }
+    return out;
+  }
+
+  const MON = 'ene feb mar abr may jun jul ago sep oct nov dic'.split(' ');
+  const r2 = n => Math.round(n * 100) / 100;
+  /* Same row shape that scripts/import-bills.js writes, so the services dashboard reads both alike */
+  function syncBill(expenseId) {
+    const number = `manual-${expenseId}`;
+    db.prepare('DELETE FROM bills WHERE number = ?').run(number);
+    const e = db.prepare(`SELECT e.date, e.amount_cents, e.details, c.service FROM expenses e JOIN categories c ON c.id = e.category_id
+      WHERE e.id = ?`).get(expenseId);
+    if (!e?.service || !e.details) return;
+    const d = JSON.parse(e.details), total = e.amount_cents / 100;
+    const taxes = [d.iva, d.municipal, d.provincial, d.otros_imp].filter(x => x !== null);
+    const impuestos = d.fijo !== null && d.variable !== null ? r2(total - d.fijo - d.variable) : taxes.length ? r2(taxes.reduce((a, b) => a + b, 0)) : null;
+    const row = { number, manual: true, mes: `${MON[+e.date.slice(5, 7) - 1]} ${e.date.slice(2, 4)}`, emision: e.date, venc: d.venc,
+      total, fijo: d.fijo, variable: d.variable, impuestos, iva: d.iva, municipal: d.municipal, provincial: d.provincial, otros_imp: d.otros_imp,
+      consumo: e.service === 'agua' && d.consumo !== null ? d.consumo / 2 : d.consumo, periodo: `${d.desde} → ${d.hasta}`, p_unit: d.variable !== null && d.consumo ? r2(d.variable / d.consumo) : null, p_fijo: d.fijo };
+    if (e.service === 'luz') Object.assign(row, { cat: d.tarifa ? `T1-${d.tarifa}` : null, subsidio: false });
+    db.prepare('INSERT INTO bills (service, number, issued, total_cents, data) VALUES (?, ?, ?, ?, ?)')
+      .run(e.service, number, e.date, e.amount_cents, JSON.stringify(row));
+  }
+  const inTx = fn => { db.exec('BEGIN'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
+  const expenseOut = row => row && { ...row, details: row.details ? JSON.parse(row.details) : null };
+
+  function categoryInput(b) {
+    const name = String(b.name ?? '').trim();
+    if (!name || name.length > 40) throw fail(400, 'Nombre inválido');
+    const color = /^#[0-9a-f]{6}$/i.test(b.color ?? '') ? b.color : '#7f8c8d';
+    return [name, String(b.emoji ?? '').slice(0, 8), color];
+  }
+
+  const EXPENSE_SELECT = `SELECT e.id, e.date, e.amount_cents / 100.0 AS amount, e.category_id, e.note, e.paid_by,
+    e.created_by, e.created_at, e.updated_at, e.details, e.blue, e.method, e.installments FROM expenses e`;
+
+  const routes = {
+    'GET /api/config': req => ({
+      googleClientId: cfg.googleClientId,
+      localLogin: localLogin(req),
+      users: localLogin(req) ? cfg.users : undefined,
+    }),
+
+    'POST /api/auth/google': async (req, res) => {
+      const { credential } = await readJson(req);
+      const user = await verifyGoogle(String(credential ?? ''));
+      if (!allowed.has(user.email)) throw fail(403, `${user.email} no tiene acceso`);
+      startSession(res, { ...user, name: allowed.get(user.email).name }, 'google');
+    },
+
+    'POST /api/auth/local': async (req, res) => {
+      if (!localLogin(req)) throw fail(403, 'Fuera de la red de casa hay que entrar con Google');
+      const { email } = await readJson(req);
+      const user = allowed.get(String(email ?? '').toLowerCase());
+      if (!user) throw fail(403, 'Usuario no permitido');
+      startSession(res, user, 'local');
+    },
+
+    'POST /api/auth/logout': (req, res, user) => {
+      db.prepare('DELETE FROM sessions WHERE token = ?').run(user.token);
+      json(res, 200, { ok: true }, { 'set-cookie': 'sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' });
+    },
+
+    'GET /api/me': (req, res, user) => ({ email: user.email, name: user.name, picture: user.picture }),
+
+    'GET /api/users': () => db.prepare('SELECT email, name, picture FROM users').all().filter(u => allowed.has(u.email)),
+
+    'GET /api/categories': () => db.prepare('SELECT * FROM categories ORDER BY archived, sort, name').all(),
+
+    'POST /api/categories': async req => {
+      const [name, emoji, color] = categoryInput(await readJson(req));
+      const sort = db.prepare('SELECT coalesce(max(sort), 0) + 1 s FROM categories').get().s;
+      try {
+        const { lastInsertRowid: id } = db.prepare('INSERT INTO categories (name, emoji, color, sort) VALUES (?, ?, ?, ?)').run(name, emoji, color, sort);
+        return db.prepare('SELECT * FROM categories WHERE id = ?').get(id);
+      } catch (e) { throw /UNIQUE/.test(e.message) ? fail(409, 'Ya existe esa categoría') : e; }
+    },
+
+    'PUT /api/categories/:id': async (req, res, user, id) => {
+      const b = await readJson(req);
+      const [name, emoji, color] = categoryInput(b);
+      const r = db.prepare('UPDATE categories SET name = ?, emoji = ?, color = ?, archived = ? WHERE id = ?').run(name, emoji, color, b.archived ? 1 : 0, id);
+      if (!r.changes) throw fail(404, 'No existe');
+      return db.prepare('SELECT * FROM categories WHERE id = ?').get(id);
+    },
+
+    /* Used categories are archived instead of deleted, so old expenses keep their label */
+    'DELETE /api/categories/:id': (req, res, user, id) => {
+      const used = db.prepare('SELECT 1 FROM expenses WHERE category_id = ? LIMIT 1').get(id);
+      if (used) db.prepare('UPDATE categories SET archived = 1 WHERE id = ?').run(id);
+      else db.prepare('DELETE FROM categories WHERE id = ?').run(id);
+      return { ok: true, archived: Boolean(used) };
+    },
+
+    'GET /api/expenses': (req, res, user, _id, q) => {
+      if (q.get('month')) {
+        if (!isMonth(q.get('month'))) throw fail(400, 'Mes inválido');
+        return db.prepare(`${EXPENSE_SELECT} WHERE substr(e.date, 1, 7) = ? ORDER BY e.date DESC, e.id DESC`).all(q.get('month')).map(expenseOut);
+      }
+      return db.prepare(`${EXPENSE_SELECT} ORDER BY e.date DESC, e.id DESC LIMIT 200`).all().map(expenseOut);
+    },
+
+    'POST /api/expenses': async (req, res, user) => {
+      const vals = expenseInput(await readJson(req));
+      const id = inTx(() => {
+        const { lastInsertRowid } = db.prepare(`INSERT INTO expenses (date, amount_cents, category_id, note, paid_by, details, blue, method, installments, created_by)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...vals, user.email);
+        syncBill(lastInsertRowid);
+        return lastInsertRowid;
+      });
+      return expenseOut(db.prepare(`${EXPENSE_SELECT} WHERE e.id = ?`).get(id));
+    },
+
+    'PUT /api/expenses/:id': async (req, res, user, id) => {
+      const vals = expenseInput(await readJson(req));
+      inTx(() => {
+        const r = db.prepare(`UPDATE expenses SET date = ?, amount_cents = ?, category_id = ?, note = ?, paid_by = ?, details = ?, blue = ?,
+          method = ?, installments = ?, updated_at = datetime('now') WHERE id = ?`).run(...vals, id);
+        if (!r.changes) throw fail(404, 'No existe');
+        syncBill(id);
+      });
+      return expenseOut(db.prepare(`${EXPENSE_SELECT} WHERE e.id = ?`).get(id));
+    },
+
+    'DELETE /api/expenses/:id': (req, res, user, id) => {
+      inTx(() => {
+        if (!db.prepare('DELETE FROM expenses WHERE id = ?').run(id).changes) throw fail(404, 'No existe');
+        db.prepare('DELETE FROM bills WHERE number = ?').run(`manual-${id}`);
+      });
+      return { ok: true };
+    },
+
+    'GET /api/summary': () => ({
+      expenses: db.prepare(`SELECT substr(date, 1, 7) month, category_id, paid_by, method, sum(amount_cents) / 100.0 total, count(*) n
+        FROM expenses GROUP BY 1, 2, 3, 4 ORDER BY 1`).all(),
+      installments: db.prepare(`SELECT id, date, amount_cents / 100.0 amount, installments, category_id, note, paid_by
+        FROM expenses WHERE installments > 1 ORDER BY date`).all(),
+      bills: db.prepare(`SELECT substr(issued, 1, 7) month, service, paid_by, sum(total_cents) / 100.0 total
+        FROM bills WHERE number NOT LIKE 'manual-%' GROUP BY 1, 2, 3 ORDER BY 1`).all(),
+    }),
+
+    'GET /api/services': () => {
+      const out = { luz: [], gas: [], agua: [] };
+      for (const b of db.prepare('SELECT service, data FROM bills ORDER BY issued, number').all()) out[b.service].push(JSON.parse(b.data));
+      return out;
+    },
+  };
+
+  const PUBLIC_ROUTES = new Set(['GET /api/config', 'POST /api/auth/google', 'POST /api/auth/local']);
+
+  function match(method, path) {
+    const direct = routes[`${method} ${path}`];
+    if (direct) return [direct, `${method} ${path}`, null];
+    const m = /^(\/api\/[a-z]+)\/(\d+)$/.exec(path);
+    const key = m && `${method} ${m[1]}/:id`;
+    return key && routes[key] ? [routes[key], key, Number(m[2])] : [null];
+  }
+
+  const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+
+  async function serveStatic(res, path) {
+    const file = normalize(join(PUBLIC, path === '/' ? 'index.html' : decodeURIComponent(path)));
+    if (!file.startsWith(PUBLIC)) return json(res, 403, { error: 'Forbidden' });
+    try {
+      if (!(await stat(file)).isFile()) throw new Error();
+      const body = await readFile(file);
+      const cache = path.startsWith('/vendor/') || path.startsWith('/icons/') ? 'public, max-age=604800' : 'no-cache';
+      res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream', 'cache-control': cache });
+      res.end(body);
+    } catch {
+      json(res, 404, { error: 'Not found' });
+    }
+  }
+
+  const server = createServer(async (req, res) => {
+    res.setHeader('x-content-type-options', 'nosniff');
+    res.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
+    const url = new URL(req.url, 'http://x');
+    try {
+      if (!url.pathname.startsWith('/api/')) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'Method not allowed' });
+        return await serveStatic(res, url.pathname);
+      }
+      const [handler, key, id] = match(req.method, url.pathname);
+      if (!handler) return json(res, 404, { error: 'Not found' });
+      const user = PUBLIC_ROUTES.has(key) ? null : sessionUser(req);
+      if (!PUBLIC_ROUTES.has(key) && !user) return json(res, 401, { error: 'Necesitás iniciar sesión' });
+      const out = await handler(req, res, user, id, url.searchParams);
+      if (!res.headersSent) json(res, 200, out);
+    } catch (e) {
+      if (!e.status) console.error(e);
+      if (!res.headersSent) json(res, e.status ?? 500, { error: e.status ? e.message : 'Error interno' });
+    }
+  });
+  return { server, db };
+}
+
+if (import.meta.main) {
+  const { server } = createApp();
+  server.listen(config.port, config.host, () => {
+    console.log(`casa listening on http://${config.host}:${config.port}`);
+    if (config.devLogin) console.log('DEV_LOGIN on: login without Google is enabled');
+    if (!config.users.length) console.warn('ALLOWED_USERS is empty: nobody can log in');
+  });
+}

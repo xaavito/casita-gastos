@@ -1,0 +1,83 @@
+# casita-gastos
+
+Household expenses and utility bills for a couple, as an installable web app (PWA) for both phones.
+Each expense is logged with its category, who paid it and how, and the app shows where the money goes,
+who is putting in how much, and whether the basic cost of electricity, gas and water keeps going up.
+
+Built for Argentina: amounts in pesos, the blue dollar rate stored on every expense, and bills from
+Edenor (electricity), Naturgy (gas) and AySA (water).
+
+The screenshots use made-up data.
+
+| Log an expense | Utility bill details | Expenses of the month | Delete with confirmation |
+| --- | --- | --- | --- |
+| ![Log](docs/screenshots/mobile-cargar.png) | ![Bill](docs/screenshots/mobile-factura.png) | ![List](docs/screenshots/mobile-gastos.png) | ![Delete](docs/screenshots/mobile-eliminar.png) |
+
+| Month summary | Year over year | Utility bills | Settings |
+| --- | --- | --- | --- |
+| ![Month](docs/screenshots/mobile-resumen-mes.png) | ![Year](docs/screenshots/mobile-resumen-anio.png) | ![Bills](docs/screenshots/mobile-servicios.png) | ![Settings](docs/screenshots/mobile-ajustes.png) |
+
+![Desktop, year over year](docs/screenshots/desktop-resumen-anio.png)
+
+## How it started
+
+It began as a one-off question: **how much did electricity, gas and water really go up?** A year of
+bills was sitting in a Drive folder as PDFs, so a small Python script pulled the numbers out of them
+(period, consumption, fixed charge, price per kWh or m³, taxes) and a dashboard put them on charts.
+The answer was clear: the unit prices rose around 35 to 45% in a year and the fixed charges even more,
+while consumption barely moved, with the electricity subsidy cut in the middle. That dashboard also went
+out as a PDF to share at home.
+
+Then it kept growing:
+
+1. **From bills to every expense.** If the bills were worth tracking, so were groceries, the kids, the
+   car and everything else. The dashboard became one tab of a real client-server app for the two of us
+   to log expenses, as a PWA installed on both phones.
+2. **Login with Google (SSO)**, limited to our two accounts, because it went online through a
+   Cloudflare tunnel to the home server. At home it can skip the login on `casa.lan`.
+3. **Bills without PDFs.** Instead of parsing every new PDF, picking Luz, Gas or Agua asks for the few
+   numbers that matter (period, consumption, charges, municipal tax and ARBA) and the bill lands in the
+   dashboard.
+4. **Better questions for the data**: month by month and year over year, filters by category and by
+   person, who is putting in how much, payment methods and the installments still to come, and the
+   blue dollar rate of every payment, because in Argentina pesos alone don't tell the whole story.
+
+## Features
+
+- **Log expenses fast**: amount (`12.500,50` style), category, who paid, date and a note. Categories are
+  created and edited right from the form.
+- **Payment method**, optional: cash, debit, credit with installments, transfer or Mercado Pago.
+  The summary lists the installments still to come.
+- **Blue dollar rate** of the expense date, stored with every expense and shown small next to the amount.
+- **Utility bills typed by hand**: picking Luz, Gas or Agua asks for the bill's period, consumption,
+  fixed and variable charge and taxes (IVA, municipal, ARBA). They feed the bills dashboard.
+- **Summary**, month by month or year over year, filterable by category and by person:
+  totals against the previous month and year, who put in how much and the 50/50 balance,
+  breakdown by category and by payment method, 12-month and per-year charts.
+- **Utility bills dashboard**: price per kWh or m³ and fixed charge over time, as a base-100 index,
+  with insights computed from the bills.
+- **Login**: Google sign-in on the public hostname, limited to two accounts. On the home network it can
+  skip the login and just ask who you are.
+
+## Stack
+
+Node 24+ with **no dependencies**: `node:http` for the server, `node:sqlite` for the database and
+`node:test` for the tests. The client is plain ES modules with Chart.js, served as a PWA.
+[CLAUDE.md](CLAUDE.md) describes the architecture, the data model and the deploy in detail.
+
+## Run locally
+
+```bash
+cp .env.example .env     # set ALLOWED_USERS; LAN_NO_LOGIN=1 skips Google locally
+npm run dev              # http://localhost:8796
+npm run seed-fake        # optional: random test expenses
+npm test
+```
+
+Bills parsed from the PDFs (see `scripts/import-bills.js`) are loaded with
+`npm run import-bills -- <raw.json> [--paid-by <email>]`.
+
+## Deploy
+
+`deploy/deploy.sh [ssh-host]` installs it on a Linux server as a systemd service behind a
+Cloudflare tunnel, plus an nginx site for the home network. See [CLAUDE.md](CLAUDE.md).

@@ -1,0 +1,92 @@
+# casa
+
+Household expenses and utility bills for two people, installed as a PWA on both phones.
+
+The repo is public: names, emails, domains, IPs and real data never go in tracked files. Deployment specifics live
+in `CLAUDE.local.md` (gitignored).
+
+## Architecture
+
+```
+phone (PWA) / browser ──HTTPS──> Cloudflare tunnel ──> node server.js 127.0.0.1:8796 ──> SQLite /var/lib/casa/casa.db
+home network ──HTTP──> nginx casa.lan :80 (LAN allow list) ──┘
+(Google login on the public hostname; casa.lan only picks who you are, LAN_NO_LOGIN=1, decided 2026-12-24)
+```
+
+- **No dependencies.** Node >= 24 built-ins only: `node:http` for the server, `node:sqlite` for the DB,
+  `node:test` for tests. Frontend is plain ES modules with no build step; Chart.js is vendored in `public/vendor/`.
+- `server.js`: `createApp(cfg)` returns `{ server, db }`; routes are a `'METHOD /path'` → handler map, with
+  `/:id` for numeric ids. Handlers return a value (sent as JSON) or write the response themselves.
+- `db.js`: schema as an append-only `MIGRATIONS` array tracked with `PRAGMA user_version`. Add a new entry, never
+  edit an old one. Money is stored as integer cents (`amount_cents`, `total_cents`) and exposed as pesos.
+- `public/app.js`: SPA with hash routes (`#/cargar`, `#/gastos`, `#/resumen`, `#/servicios`, `#/ajustes`); each view
+  is a function in `VIEWS` that renders into `<main>`. User text always goes through `esc()`.
+- `public/servicios.html`: the utility-bill dashboard from `../facturas-servicios`, loading its data from
+  `/api/services`. It runs inside an iframe in the Servicios tab and is also printable with `?print`.
+- `public/sw.js`: network-first with cache fallback for the shell; `/api/*` is never cached. Bump `CACHE` when the
+  file list changes.
+
+## Auth
+
+- Only the emails in `ALLOWED_USERS` (`mail:Name,mail:Name`) can get in.
+- **Google login everywhere** (decided 2026-12-24): Google Identity Services button → `POST /api/auth/google` with
+  the ID token, verified against Google's tokeninfo endpoint (`aud` = `GOOGLE_CLIENT_ID`). Creates a `google`
+  session. Google only accepts HTTPS origins or `http://localhost`, so the app is used through its Cloudflare
+  hostname (HTTPS, which the PWA needs too), and locally through `http://localhost:8796`, not `127.0.0.1`.
+- **`LAN_NO_LOGIN=1`** (on in production for http://casa.lan): a request with no Cloudflare header (`cf-connecting-ip`/`cf-ray`) and
+  a private client IP just picks who it is and gets a `local` session. Behind nginx, that IP is `X-Real-IP`,
+  trusted only when the peer is loopback. Off by default. Local sessions get a cookie without `Secure`, since casa.lan is plain HTTP.
+- A `local` session is rejected when it arrives through Cloudflare. Sessions are a random token in an `HttpOnly`,
+  `SameSite=Lax` cookie (`Secure` with `COOKIE_SECURE=1`). Mutations require `content-type: application/json`,
+  which stops cross-site form posts.
+
+## Data
+
+- `expenses`: date, amount, category, note, `paid_by` (who paid, used for the 50/50 balance), `created_by`, and
+  `details` (JSON) when the category is a service.
+- `categories`: name, emoji, color and `service` (luz/gas/agua or null). One that has expenses is archived instead of
+  deleted. They are edited from Ajustes or straight from the expense form (`editCategory` / `manageCategories`).
+- **Service categories (Luz, Gas, Agua)** ask for the bill's details in the form: period (required), due date,
+  consumption, fixed and variable charge, IVA, municipal, ARBA/provincial and other taxes, and the R tariff for luz.
+  Saving mirrors the expense into `bills` as `manual-<expenseId>` (`syncBill` in `server.js`) with the same row
+  shape the importer writes, so the Servicios dashboard shows it. Editing or deleting the expense updates or drops
+  that bill. Water consumption is typed per bimester and stored halved, like the imported rows.
+- Payment: `expenses.method` (efectivo, debito, credito, transferencia, mercadopago; optional) and `installments`
+  (only with credito). The expense counts whole in its purchase month; Resumen also lists the upcoming
+  installments, assuming the first one is charged the month after the purchase.
+- `fx_blue` (`fx.js`): blue dollar quote per day (history from argentinadatos.com, today from dolarapi.com, public
+  and keyless). Refreshed on startup, every 6 h and when an expense has no quote yet. Each expense stores the sell
+  price of its date in `expenses.blue` (the last quote within 5 days, for weekends); missing ones are backfilled
+  after each refresh. `FX=0` turns the fetching off (tests do).
+- `bills`: utility bills, the normalized row in `data` as JSON, and `paid_by`. Imported ones come from
+  `npm run import-bills -- [raw.json] [--paid-by <email>]` (the output of `facturas-servicios/parse.py`).
+- `GET /api/summary` returns expense totals by month, category and payer, plus imported bill totals by month,
+  service and payer (manual bills are left out: they already count as expenses). Resumen filters on the client:
+  month or year mode, a set of series keys (`c<categoryId>`, or `s<service>` for luz/gas/agua whether imported or
+  typed) and a payer, kept in `localStorage` (`casa.filters`). Year over year only compares months that have data
+  in both years, per category too.
+- `public/servicios.html` computes its KPIs and insight texts from `/api/services` on every load; rows typed by hand
+  may lack fields, so comparisons only use the bills that have them.
+
+## Test data and going live
+
+- Locally the DB is filled with junk: `npm run seed-fake` (random expenses with note `[prueba]` since 2025-01;
+  refuses with `NODE_ENV=production`).
+- **Production** starts from an empty DB with only the imported bills, counted as paid by one of the two accounts:
+  `npm run import-bills -- --paid-by <email>`. No test expenses go to the server.
+
+## Run
+
+- `cp .env.example .env`, then `npm run dev` (watch mode) → http://127.0.0.1:8796. Locally you are always on "LAN".
+- `npm test`: API tests against an in-memory DB.
+
+## Deploy
+
+- `deploy/deploy.sh [ssh-host]` rsyncs to `/opt/casa` and installs `deploy/casa.service` (systemd, user `casa`, data
+  in `/var/lib/casa`, config in `/etc/casa/casa.env`). On the first deploy it writes the env from the local `.env`
+  (`ALLOWED_USERS`, `GOOGLE_CLIENT_ID`) plus `COOKIE_SECURE=1` and `LAN_NO_LOGIN=1`, and creates the DB with only
+  the imported bills, paid by `BILLS_PAID_BY` (default: the second account in `.env`). Later deploys keep both.
+- Public access: a Cloudflare tunnel ingress `hostname` → `http://localhost:8796`, straight to node so the CF headers
+  reach it. The Google OAuth web client must list that hostname and `http://localhost:8796` as JavaScript origins.
+- Home network: `deploy/nginx-casa.conf` serves `casa.lan` (private ranges only, sets `X-Real-IP`); the name comes
+  from a local DNS CNAME.

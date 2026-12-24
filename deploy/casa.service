@@ -1,0 +1,22 @@
+[Unit]
+Description=Casa, household expenses and utility bills
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=casa
+Group=casa
+WorkingDirectory=/var/lib/casa
+Environment=NODE_ENV=production HOST=127.0.0.1 PORT=8796 DB_PATH=/var/lib/casa/casa.db
+EnvironmentFile=/etc/casa/casa.env
+ExecStart=/usr/bin/node /opt/casa/server.js
+Restart=always
+RestartSec=10
+ProtectSystem=strict
+ReadWritePaths=/var/lib/casa
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

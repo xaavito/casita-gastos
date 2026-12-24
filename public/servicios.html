@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Servicios de la casa: luz, gas y agua</title>
+<script src="/vendor/chart.umd.min.js"></script>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --ink:#1d1d1f; --mute:#6b6b70; --line:#e6e6e2;
+          --luz:#d99a00; --gas:#2f6fdb; --agua:#13a39a; --up:#c0392b; --down:#1e8e4e; }
+  * { box-sizing:border-box }
+  body { margin:0; font:15px/1.45 -apple-system, system-ui, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink) }
+  main { max-width:none; margin:0 auto; padding:16px 4px 40px }
+  h1 { font-size:26px; margin:0 0 4px } h2 { font-size:18px; margin:0 0 12px }
+  .sub { color:var(--mute); margin:0 0 24px }
+  .grid { display:grid; gap:16px } .g3 { grid-template-columns:repeat(3,1fr) } .g2 { grid-template-columns:repeat(2,1fr) }
+  @media (max-width:860px){ .g3,.g2 { grid-template-columns:1fr } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px }
+  .kpi .name { font-weight:600; display:flex; align-items:center; gap:8px }
+  .dot { width:10px; height:10px; border-radius:50% }
+  .big { font-size:28px; font-weight:700; margin:6px 0 2px; font-variant-numeric:tabular-nums }
+  .row { display:flex; justify-content:space-between; color:var(--mute); font-size:13.5px; padding:3px 0; border-top:1px dashed var(--line) }
+  .row b { color:var(--ink); font-variant-numeric:tabular-nums }
+  .up { color:var(--up) } .down { color:var(--down) }
+  section { margin-top:22px }
+  .note { color:var(--mute); font-size:13px; margin:8px 0 0 }
+  .tabs { display:flex; gap:8px; margin-bottom:14px }
+  .tabs button { border:1px solid var(--line); background:#fff; padding:7px 14px; border-radius:999px; cursor:pointer; font:inherit }
+  .tabs button.on { color:#fff; border-color:transparent }
+  canvas { max-height:320px }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; font-variant-numeric:tabular-nums }
+  th, td { padding:7px 8px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align:left }
+  th { color:var(--mute); font-weight:600; cursor:pointer; user-select:none }
+  .tag { font-size:11.5px; padding:1px 6px; border-radius:6px; background:#f0efe9; color:var(--mute) }
+  ul.ins { margin:0; padding-left:18px } ul.ins li { margin:6px 0 }
+  .scroll { overflow-x:auto }
+  .grid > * { min-width:0 }
+  h3 { font-size:14px; margin:4px 0 8px; color:#444 }
+  body.print { background:#fff }
+  body.print main { padding:0; max-width:none }
+  body.print .card { break-inside:avoid }
+  body.print section.svc { break-before:page; break-inside:auto }
+  body.print table { font-size:11px } body.print th, body.print td { padding:4px 5px }
+  body.print canvas { max-height:250px }
+  body.print .g3 { grid-template-columns:repeat(3,1fr) } body.print .g2 { grid-template-columns:repeat(2,1fr) }
+  body.print .kpi .big { font-size:22px } body.print .row { font-size:11.5px; flex-direction:column }
+  @page { size:A4; margin:12mm }
+</style>
+</head>
+<body>
+<main>
+  <h1>Luz, gas y agua</h1>
+  <p class="sub" id="sub"></p>
+
+  <div class="grid g3" id="kpis"></div>
+
+  <section class="card">
+    <h2>Lo que más importa: ¿subió el precio o subió el consumo?</h2>
+    <ul class="ins" id="insights"></ul>
+  </section>
+
+  <section class="grid g2">
+    <div class="card">
+      <h2>Gasto por mes (según fecha de emisión)</h2>
+      <canvas id="cMonthly"></canvas>
+      <p class="note">Gas y agua facturan por bimestre, en dos cuotas mensuales iguales: por eso aparecen de a pares.</p>
+    </div>
+    <div class="card">
+      <h2>Precio del consumo (por kWh o m³), primera factura = 100</h2>
+      <canvas id="cIndexUnit"></canvas>
+      <p class="note">Sólo el precio unitario, sin impuestos: aísla el aumento de tarifa del cambio de consumo.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Cargo fijo (lo que pagás aunque no consumas), primera factura = 100</h2>
+    <canvas id="cIndexFixed"></canvas>
+    <p class="note" id="fixedNote"></p>
+  </section>
+
+  <section class="card tabbed">
+    <div class="tabs" id="tabs"></div>
+    <div class="grid g2">
+      <div><h2 id="tComp"></h2><canvas id="cComp"></canvas></div>
+      <div><h2 id="tPrice"></h2><canvas id="cPrice"></canvas></div>
+    </div>
+    <p class="note" id="svcNote"></p>
+  </section>
+
+  <section class="card tabbed">
+    <h2>Todas las facturas</h2>
+    <div class="tabs" id="tabsT"></div>
+    <div class="scroll"><table id="tbl"></table></div>
+    <p class="note">Hacé click en un encabezado para ordenar.</p>
+  </section>
+</main>
+
+<script type="module">
+const DATA = await (await fetch("/api/services", { credentials: "same-origin" })).json();
+const SVC = {
+  luz:  { name:"Luz (Edenor)", color:"#d99a00", unit:"kWh", uname:"$/kWh" },
+  gas:  { name:"Gas (Naturgy)", color:"#2f6fdb", unit:"m³", uname:"$/m³" },
+  agua: { name:"Agua (AySA)", color:"#13a39a", unit:"m³", uname:"$/m³" },
+};
+const KEYS = Object.keys(SVC);
+const $ = (n, d=0) => n == null || Number.isNaN(n) ? "—" : n.toLocaleString("es-AR", { minimumFractionDigits:d, maximumFractionDigits:d });
+const pct = (a, b) => a ? (b / a - 1) * 100 : null;
+const pctTxt = p => p == null || Number.isNaN(p) ? "" : `<span class="${p >= 0 ? "up" : "down"}">${p >= 0 ? "+" : ""}${$(p)}%</span>`;
+/* Bills typed by hand may lack prices: comparisons only use the ones that have them */
+const withField = (v, f) => v.filter(r => r[f] != null);
+const sum = a => a.reduce((s, x) => s + x, 0);
+Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+Chart.defaults.color = "#6b6b70";
+const PRINT = new URLSearchParams(location.search).has("print");
+if (PRINT) { Chart.defaults.animation = false; document.body.classList.add("print"); }
+const money = { ticks:{ callback:v => "$" + $(v) } };
+
+/* Header */
+const allDates = KEYS.flatMap(k => DATA[k].map(r => r.emision)).sort();
+document.getElementById("sub").textContent =
+  `${KEYS.reduce((s,k)=>s+DATA[k].length,0)} facturas emitidas entre ${allDates[0]} y ${allDates.at(-1)}. Montos en pesos, tal como figuran en cada factura.`;
+
+/* KPI cards */
+document.getElementById("kpis").innerHTML = KEYS.map(k => {
+  const v = DATA[k], s = SVC[k], tot = sum(v.map(r => r.total));
+  /* Luz: compare like for like, since R3 bills carry a much higher fixed charge */
+  const same = k === "luz" ? v.filter(r => r.cat === "T1-R2") : v, base = withField(same.length ? same : v, "p_unit");
+  const fixed = withField(same.length ? same : v, "p_fijo");
+  const a = base[0] ?? {}, b = base.at(-1) ?? {}, fa = fixed[0] ?? {}, fb = fixed.at(-1) ?? {};
+  const cmp = k === "luz" ? `<div class="note" style="margin:6px 0 0">Precios comparados entre facturas R2 (${a.mes} → ${b.mes}).</div>` : "";
+  return `<div class="card kpi">
+    <div class="name"><span class="dot" style="background:${s.color}"></span>${s.name}</div>
+    <div class="big">$${$(tot)}</div>
+    <div class="note" style="margin:0 0 8px">${v.length} facturas · promedio $${$(tot / v.length)} por factura</div>
+    <div class="row">Precio ${s.uname}<b>$${$(a.p_unit,2)} → $${$(b.p_unit,2)} ${pctTxt(pct(a.p_unit,b.p_unit))}</b></div>
+    <div class="row">Cargo fijo<b>$${$(fa.p_fijo)} → $${$(fb.p_fijo)} ${pctTxt(pct(fa.p_fijo,fb.p_fijo))}</b></div>
+    <div class="row">Factura<b>$${$(v[0].total)} → $${$(v.at(-1).total)} ${pctTxt(pct(v[0].total,v.at(-1).total))}</b></div>${cmp}
+  </div>`;
+}).join("");
+
+/* Insights, computed from the data on every load */
+(() => {
+  const L = DATA.luz, G = DATA.gas, A = DATA.agua, out = [];
+  const change = (v, f) => { const w = withField(v, f); return w.length > 1 ? { a: w[0], b: w.at(-1), p: pct(w[0][f], w.at(-1)[f]) } : null; };
+  const priceTxt = (c, unit) => c ? `${pctTxt(c.p)} ($${$(c.a.p_unit,2)} → $${$(c.b.p_unit,2)} por ${unit}, ${c.a.mes} → ${c.b.mes})` : "sin datos suficientes";
+  const max = v => v.length ? v.reduce((m, r) => r.total > m.total ? r : m) : null;
+  const median = xs => { const s = xs.filter(x => x != null).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
+
+  if (L.length) {
+    const r2 = L.filter(r => r.cat === "T1-R2"), r3 = L.filter(r => r.cat === "T1-R3");
+    const cats = [[r2, "R2"], [r3, "R3"]].filter(([v]) => change(v, "p_unit")).map(([v, n]) => `en ${n} ${priceTxt(change(v, "p_unit"), "kWh")}`);
+    const lastSub = L.filter(r => r.subsidio).at(-1), firstNo = L.find(r => r.subsidio === false && L.indexOf(r) > L.indexOf(lastSub));
+    out.push(`<b>Luz:</b> ${cats.length ? `dentro de la misma categoría, el kWh subió ${cats.join(" y ")}.` : `el kWh: ${priceTxt(change(L, "p_unit"), "kWh")}.`}
+      ${lastSub && firstNo ? ` El subsidio nacional se cortó en la factura de ${firstNo.mes}; la última con subsidio fue ${lastSub.mes}.` : ""}`);
+    const last = L.at(-1), top = max(L);
+    out.push(`<b>Luz, categoría:</b> Edenor te mueve entre R2 y R3 según cuánto consumís, y en R3 el cargo fijo y el kWh son más caros.
+      La factura más alta fue la de ${top.mes} ($${$(top.total)}${top.consumo != null ? `, ${$(top.consumo)} kWh` : ""}${top.cat ? `, ${top.cat.slice(3)}` : ""}).
+      La última (${last.mes}) es ${last.cat ? last.cat.slice(3) : "sin categoría cargada"}.`);
+  }
+  if (G.length) {
+    const gMax = max(G), gMin = G.reduce((m, r) => r.total < m.total ? r : m), f = change(G, "p_fijo");
+    out.push(`<b>Gas:</b> el m³ ${priceTxt(change(G, "p_unit"), "m³")}${f ? ` y el cargo fijo ${pctTxt(f.p)}` : ""}.
+      La factura más alta fue ${gMax.mes} ($${$(gMax.total)}${gMax.consumo != null ? `, ${$(gMax.consumo)} m³` : ""}) y la más baja ${gMin.mes} ($${$(gMin.total)}${gMin.consumo != null ? `, ${$(gMin.consumo)} m³` : ""}).`);
+  }
+  if (A.length) {
+    const aMax = max(A), f = change(A, "p_fijo"), med = median(A.filter(r => r !== aMax).map(r => r.consumo));
+    out.push(`<b>Agua:</b> el m³ ${priceTxt(change(A, "p_unit"), "m³")}${f ? ` y el cargo fijo ${pctTxt(f.p)}` : ""}.
+      La más alta fue ${aMax.mes} ($${$(aMax.total)})${aMax.consumo != null && med != null ? `, con ${$(aMax.consumo * 2)} m³ en el bimestre contra ${$(med * 2)} de mediana en el resto` : ""}.`);
+  }
+  document.getElementById("insights").innerHTML = out.map(x => `<li>${x}</li>`).join("");
+})();
+
+/* Monthly spend: stacked bars by emission month */
+(() => {
+  const months = [...new Set(allDates.map(d => d.slice(0,7)))].sort();
+  const M = "ene feb mar abr may jun jul ago sep oct nov dic".split(" ");
+  new Chart(cMonthly, { type:"bar",
+    data:{ labels:months.map(m => `${M[+m.slice(5)-1]} ${m.slice(2,4)}`),
+      datasets:KEYS.map(k => ({ label:SVC[k].name, backgroundColor:SVC[k].color,
+        data:months.map(m => sum(DATA[k].filter(r => r.emision.startsWith(m)).map(r => r.total))) })) },
+    options:{ scales:{ x:{ stacked:true }, y:{ stacked:true, ...money } },
+      plugins:{ tooltip:{ callbacks:{ label:c => `${c.dataset.label}: $${$(c.raw)}`,
+        footer:it => "Total: $" + $(sum(it.map(i => i.raw))) } } } } });
+})();
+
+/* Base-100 index charts, plotted on a shared emission-date axis */
+function indexChart(el, field) {
+  new Chart(el, { type:"line",
+    data:{ datasets:KEYS.map(k => ({ label:SVC[k].name, borderColor:SVC[k].color, backgroundColor:SVC[k].color,
+      stepped:"before", pointRadius:3,
+      data:DATA[k].map(r => ({ x:r.emision, y:r[field] / DATA[k][0][field] * 100, raw:r })) })) },
+    options:{ parsing:false,
+      scales:{ x:{ type:"category", labels:allDates.filter((d,i,a)=>a.indexOf(d)===i),
+        ticks:{ callback(v){ const d=this.getLabelForValue(v); return d.slice(5,7)==="01"||v===0 ? d.slice(0,7) : d.slice(5,7); } } },
+        y:{ ticks:{ callback:v => v } } },
+      plugins:{ tooltip:{ callbacks:{ label:c => {
+        const r = c.raw.raw; const extra = c.dataset.label.startsWith("Luz") ? ` · ${r.cat}` : "";
+        return `${c.dataset.label}: ${$(c.raw.y)} ($${$(r[field], 2)})${extra}`; } } } } } });
+}
+indexChart(cIndexUnit, "p_unit");
+indexChart(cIndexFixed, "p_fijo");
+document.getElementById("fixedNote").textContent =
+  "Luz: el cargo fijo depende de la categoría (R2 o R3), así que los saltos de la línea amarilla son cambios de categoría, no sólo de tarifa. Gas: cargo fijo mensual. Agua: cargo fijo de cada factura (medio bimestre).";
+
+/* Per-service detail */
+const NOTES = {
+  luz: "Precio vigente al cierre de cada período (Edenor prorratea por días cuando cambia la tarifa en el medio). Al lado de cada mes figura la categoría, R2 o R3.",
+  gas: "Precio ponderado del bimestre (Tar. Ponder.) que figura en la factura. Cada cuota cobra la mitad del consumo del bimestre.",
+  agua: "Precio del m³ = precio base × coeficiente Kv × factor de servicio, según el dorso de la factura. Consumo = mitad del bimestre por cuota.",
+};
+let comp, price;
+function showSvc(k) {
+  const v = DATA[k], s = SVC[k];
+  document.querySelectorAll("#tabs button").forEach(b => { const on = b.dataset.k === k;
+    b.classList.toggle("on", on); b.style.background = on ? SVC[b.dataset.k].color : "#fff"; });
+  document.getElementById("tComp").textContent = `${s.name}: de qué se compone cada factura`;
+  document.getElementById("tPrice").textContent = `${s.name}: precio unitario y cargo fijo`;
+  document.getElementById("svcNote").textContent = NOTES[k];
+  comp?.destroy(); price?.destroy();
+  [comp, price] = svcCharts(k, cComp, cPrice);
+}
+function svcCharts(k, compEl, priceEl) {
+  const v = DATA[k], s = SVC[k];
+  const labels = v.map(r => r.mes + (k === "luz" ? ` ${r.cat.slice(3)}` : ""));
+  const comp = new Chart(compEl, { data:{ labels, datasets:[
+      { type:"bar", label:"Cargo fijo", data:v.map(r=>r.fijo), backgroundColor:"#9aa0a6", stack:"s" },
+      { type:"bar", label:"Consumo", data:v.map(r=>r.variable), backgroundColor:s.color, stack:"s" },
+      { type:"bar", label:"Impuestos y otros", data:v.map(r=>r.impuestos), backgroundColor:"#d6d3cc", stack:"s" },
+      { type:"line", label:`Consumo (${s.unit})`, data:v.map(r=>r.consumo), borderColor:"#1d1d1f", backgroundColor:"#1d1d1f", yAxisID:"y2", pointRadius:3 } ] },
+    options:{ scales:{ x:{ stacked:true }, y:{ stacked:true, ...money }, y2:{ position:"right", grid:{ display:false }, title:{ display:true, text:s.unit } } },
+      plugins:{ tooltip:{ callbacks:{ label:c => c.dataset.yAxisID === "y2" ? `${c.dataset.label}: ${$(c.raw,1)}` : `${c.dataset.label}: $${$(c.raw)}` } } } } });
+  const price = new Chart(priceEl, { type:"line", data:{ labels, datasets:[
+      { label:`Precio ${s.uname}`, data:v.map(r=>r.p_unit), borderColor:s.color, backgroundColor:s.color, stepped:"before" },
+      { label:"Cargo fijo", data:v.map(r=>r.p_fijo), borderColor:"#6b6b70", backgroundColor:"#6b6b70", stepped:"before", yAxisID:"y2", borderDash:[5,4] } ] },
+    options:{ scales:{ y:{ title:{ display:true, text:s.uname }, ticks:{ callback:v => "$" + $(v) } },
+      y2:{ position:"right", grid:{ display:false }, title:{ display:true, text:"Cargo fijo" }, ...money } },
+      plugins:{ tooltip:{ callbacks:{ label:c => `${c.dataset.label}: $${$(c.raw,2)}` } } } } });
+  return [comp, price];
+}
+
+/* Table */
+let tSvc = "luz", tSort = ["emision", 1];
+function showTable(k) {
+  tSvc = k || tSvc;
+  document.querySelectorAll("#tabsT button").forEach(b => { const on = b.dataset.k === tSvc;
+    b.classList.toggle("on", on); b.style.background = on ? SVC[b.dataset.k].color : "#fff"; });
+  document.getElementById("tbl").innerHTML = tableHtml(tSvc, tSort);
+  document.querySelectorAll("#tbl th").forEach(th => th.onclick = () => {
+    tSort = [th.dataset.f, tSort[0] === th.dataset.f ? -tSort[1] : 1]; showTable(); });
+}
+function tableHtml(k, [f, dir]) {
+  const s = SVC[k], cols = [
+    ["emision","Emisión", r => r.emision], ["periodo","Período", r => r.periodo + (r.cat ? ` <span class="tag">${r.cat}${r.subsidio ? " · subsidio" : ""}</span>` : "")],
+    ["consumo",`Consumo (${s.unit})`, r => $(r.consumo,1)], ["p_unit",`Precio ${s.uname}`, r => "$" + $(r.p_unit,2)],
+    ["fijo","Cargo fijo", r => "$" + $(r.fijo,2)], ["variable","Consumo $", r => "$" + $(r.variable,2)],
+    ["impuestos","Impuestos y otros", r => "$" + $(r.impuestos,2)], ["total","Total", r => `<b>$${$(r.total,2)}</b>`] ];
+  const rows = [...DATA[k]].sort((a, b) => (a[f] > b[f] ? 1 : a[f] < b[f] ? -1 : 0) * dir);
+  return `<tr>${cols.map(c => `<th data-f="${c[0]}">${c[1]}${c[0]===f ? (dir>0?" ▲":" ▼") : ""}</th>`).join("")}</tr>` +
+    rows.map(r => `<tr>${cols.map(c => `<td>${c[2](r)}</td>`).join("")}</tr>`).join("") +
+    `<tr><td><b>Total</b></td><td></td><td></td><td></td><td></td><td></td><td></td><td><b>$${$(sum(rows.map(r=>r.total)),2)}</b></td></tr>`;
+}
+for (const [id, fn] of [["tabs", showSvc], ["tabsT", showTable]])
+  document.getElementById(id).innerHTML = KEYS.map(k => `<button data-k="${k}">${SVC[k].name}</button>`).join("");
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => showSvc(b.dataset.k));
+document.querySelectorAll("#tabsT button").forEach(b => b.onclick = () => showTable(b.dataset.k));
+showSvc("luz"); showTable("luz");
+
+/* Print mode (?print): every service expanded, no tabs, no animations */
+if (PRINT) {
+  document.querySelectorAll(".tabbed").forEach(sec => sec.hidden = true);
+  const main = document.querySelector("main");
+  for (const k of KEYS) {
+    const s = SVC[k], sec = document.createElement("section");
+    sec.className = "card svc";
+    sec.innerHTML = `<h2 style="color:${s.color}">${s.name}</h2>
+      <div class="grid g2"><div><h3>De qué se compone cada factura</h3><canvas></canvas></div>
+      <div><h3>Precio unitario y cargo fijo</h3><canvas></canvas></div></div>
+      <p class="note">${NOTES[k]}</p>
+      <h3>Facturas</h3><table>${tableHtml(k, ["emision", 1])}</table>`;
+    main.append(sec);
+    const [a, b] = sec.querySelectorAll("canvas");
+    svcCharts(k, a, b);
+  }
+  Object.values(Chart.instances).forEach(c => { c.options.animation = false; c.update("none"); });
+}
+</script>
+</body>
+</html>

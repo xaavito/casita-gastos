@@ -1,0 +1,633 @@
+import { parseAmount } from './lib.js';
+
+const $app = document.getElementById('app');
+const MONTHS = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
+const METHODS = { efectivo: ['💵', 'Efectivo'], debito: ['💳', 'Débito'], credito: ['💳', 'Crédito'], transferencia: ['🏦', 'Transferencia'], mercadopago: ['📱', 'Mercado Pago'] };
+const methodLabel = e => e.method ? `${METHODS[e.method][1]}${e.installments > 1 ? ` en ${e.installments} cuotas` : ''}` : '';
+const SERVICE = { luz: { name: 'Luz', color: '#d99a00' }, gas: { name: 'Gas', color: '#2f6fdb' }, agua: { name: 'Agua', color: '#13a39a' } };
+
+const state = { me: null, users: [], categories: [], month: new Date().toISOString().slice(0, 7), charts: [],
+  filters: { mode: 'mes', keys: null, payer: null, ...JSON.parse(localStorage.getItem('casa.filters') ?? '{}') } };
+
+/* ---------- helpers ---------- */
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const money = (n, d = 0) => '$' + Number(n).toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const monthLabel = m => `${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}`;
+const shortMonth = m => `${MONTHS[+m.slice(5) - 1].slice(0, 3)} ${m.slice(2, 4)}`;
+const addMonths = (m, k) => { const d = new Date(+m.slice(0, 4), +m.slice(5) - 1 + k, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const sum = a => a.reduce((s, x) => s + x, 0);
+const cat = id => state.categories.find(c => c.id === id) ?? { name: '?', emoji: '❔', color: '#999' };
+const userName = email => state.users.find(u => u.email === email)?.name ?? email;
+const shortDate = d => d ? `${+d.slice(8)}/${+d.slice(5, 7)}` : '?';
+const dayLabel = d => new Date(d + 'T12:00').toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: opts.body ? { 'content-type': 'application/json' } : {},
+    body: opts.body ? JSON.stringify(opts.body) : undefined, credentials: 'same-origin' });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && !path.startsWith('/api/auth')) { state.me = null; renderLogin(); throw new Error(data.error); }
+  if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
+  return data;
+}
+
+let toastTimer;
+function toast(msg, err = false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = 'show' + (err ? ' err' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.className = ''), 2200);
+}
+
+function destroyCharts() { state.charts.forEach(c => c.destroy()); state.charts = []; }
+function chart(el, cfg) { const c = new Chart(el, cfg); state.charts.push(c); return c; }
+
+/* ---------- login ---------- */
+async function renderLogin() {
+  destroyCharts();
+  const cfg = await api('/api/config');
+  $app.innerHTML = `<div class="login"><div class="card">
+    <div class="logo">🏠</div><h1>Casa</h1>
+    <p class="mute">Gastos de la casa y servicios</p>
+    <div class="stack">
+      <div id="gbtn"></div>
+      ${cfg.localLogin ? `<p class="small mute" style="margin:12px 0 0">Estás en la red de casa. ¿Quién sos?</p>
+        ${cfg.users.map(u => `<button class="btn ghost" data-local="${esc(u.email)}">${esc(u.name)}</button>`).join('')}` : ''}
+      ${!cfg.googleClientId && !cfg.localLogin ? '<p class="up small">Falta configurar GOOGLE_CLIENT_ID en el server.</p>' : ''}
+    </div></div></div>`;
+  $app.querySelectorAll('[data-local]').forEach(b => b.onclick = async () => {
+    try { state.me = await api('/api/auth/local', { method: 'POST', body: { email: b.dataset.local } }); boot(); }
+    catch (e) { toast(e.message, true); }
+  });
+  if (cfg.googleClientId && !cfg.localLogin) {
+    await loadScript('https://accounts.google.com/gsi/client');
+    google.accounts.id.initialize({
+      client_id: cfg.googleClientId,
+      callback: async ({ credential }) => {
+        try { state.me = await api('/api/auth/google', { method: 'POST', body: { credential } }); boot(); }
+        catch (e) { toast(e.message, true); }
+      },
+    });
+    google.accounts.id.renderButton(document.getElementById('gbtn'), { theme: 'filled_black', size: 'large', shape: 'pill', text: 'signin_with', locale: 'es' });
+  }
+}
+const loadScript = src => new Promise((ok, ko) => {
+  if (document.querySelector(`script[src="${src}"]`)) return ok();
+  const s = Object.assign(document.createElement('script'), { src, onload: ok, onerror: ko });
+  document.head.append(s);
+});
+
+/* ---------- shell ---------- */
+const TABS = [
+  ['cargar', '➕', 'Cargar'], ['gastos', '🧾', 'Gastos'], ['resumen', '📊', 'Resumen'], ['servicios', '⚡', 'Servicios'], ['ajustes', '⚙️', 'Ajustes'],
+];
+const TITLES = { cargar: 'Cargar gasto', gastos: 'Gastos', resumen: 'Resumen', servicios: 'Luz, gas y agua', ajustes: 'Ajustes' };
+const WITH_MONTH = new Set(['gastos', 'resumen']);
+
+function shell(tab) {
+  const step = tab === 'resumen' && state.filters.mode === 'año' ? 12 : 1;
+  $app.innerHTML = `
+    <header class="top"><h1>${TITLES[tab]}</h1>
+      ${WITH_MONTH.has(tab) ? `<div class="month-nav"><button data-m="-${step}" aria-label="Anterior">‹</button>
+        <span>${step === 12 ? state.month.slice(0, 4) : shortMonth(state.month)}</span><button data-m="${step}" aria-label="Siguiente">›</button></div>` : ''}
+    </header>
+    <main class="view" id="view"></main>
+    <nav class="tabs">${TABS.map(([k, ic, l]) => `<a href="#/${k}" class="${k === tab ? 'on' : ''}"><span class="ic">${ic}</span>${l}</a>`).join('')}</nav>`;
+  $app.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { state.month = addMonths(state.month, +b.dataset.m); route(); });
+  return document.getElementById('view');
+}
+
+async function route() {
+  if (!state.me) return;
+  destroyCharts();
+  const tab = location.hash.replace('#/', '') || 'cargar';
+  const view = shell(TABS.some(t => t[0] === tab) ? tab : 'cargar');
+  try { await (VIEWS[tab] ?? VIEWS.cargar)(view); }
+  catch (e) { if (state.me) view.innerHTML = `<div class="empty">No se pudo cargar: ${esc(e.message)}</div>`; }
+}
+
+/* ---------- expense form (used by "cargar" and the edit sheet) ---------- */
+function expenseForm(el, exp, onSaved) {
+  const v = { date: exp?.date ?? today(), category_id: exp?.category_id ?? null, paid_by: exp?.paid_by ?? state.me.email,
+    method: exp?.method ?? null, installments: exp?.installments ?? null };
+  el.innerHTML = `
+    <div class="amount"><span>$</span><input id="f-amount" inputmode="decimal" autocomplete="off" placeholder="0"
+      value="${exp ? esc(String(exp.amount).replace('.', ',')) : ''}" aria-label="Monto"></div>
+    ${exp?.blue ? `<div class="small mute" style="margin-top:4px">Dólar blue ese día: ${money(exp.blue)} · US$ ${(exp.amount / exp.blue).toLocaleString('es-AR', { maximumFractionDigits: 0 })}</div>` : ''}
+    <div class="row"><label class="f grow">Categoría</label><button type="button" class="link small" id="f-mng">Editar categorías</button></div>
+    <div class="chips" id="f-cats"></div>
+    <div id="f-bill"></div>
+    <label class="f">Quién pagó</label>
+    <div class="seg" id="f-paid">${state.users.map(u => `<button type="button" data-email="${esc(u.email)}">${esc(u.name)}</button>`).join('')}</div>
+    <label class="f">Cómo se pagó <span class="mute">(opcional)</span></label>
+    <div class="chips" id="f-method">${Object.entries(METHODS).map(([k, [ic, l]]) => `<button type="button" class="chip" data-method="${k}">${ic} ${l}</button>`).join('')}</div>
+    <div id="f-inst" class="row" style="margin-top:10px;display:none">
+      <label class="small mute" for="f-cuotas">Cuotas</label>
+      <select class="in" id="f-cuotas" style="width:auto">${[1, 2, 3, 4, 5, 6, 9, 10, 12, 18, 24, 36].map(n => `<option value="${n}" ${(v.installments ?? 1) === n ? 'selected' : ''}>${n === 1 ? '1 pago' : `${n} cuotas`}</option>`).join('')}</select>
+      <span class="small mute" id="f-per"></span></div>
+    <div class="grid2" style="gap:0 12px">
+      <div><label class="f" for="f-date" id="f-date-l">Fecha</label><input class="in" type="date" id="f-date" value="${v.date}"></div>
+      <div><label class="f" for="f-note">Detalle (opcional)</label><input class="in" id="f-note" maxlength="300" placeholder="ej. verdulería" value="${esc(exp?.note ?? '')}"></div>
+    </div>
+    <div style="margin-top:18px; display:grid; gap:8px">
+      <button class="btn" id="f-save">${exp ? 'Guardar cambios' : 'Cargar gasto'}</button>
+      ${exp ? `<button class="btn danger" id="f-del">🗑️ Eliminar gasto</button>
+        <div id="f-confirm" class="confirm" hidden><p>¿Seguro? Se borra ${money(exp.amount, 2)} en ${esc(cat(exp.category_id).name)}${exp.details ? ' y su factura' : ''}.</p>
+          <div class="grid2" style="gap:8px"><button class="btn ghost" id="f-no">Cancelar</button><button class="btn red" id="f-yes">Confirmar eliminar gasto</button></div></div>` : ''}
+    </div>`;
+  const paint = () => {
+    el.querySelectorAll('#f-cats [data-id]').forEach(b => { const on = +b.dataset.id === v.category_id;
+      b.classList.toggle('on', on); b.style.background = on ? b.dataset.color : ''; });
+    el.querySelectorAll('#f-paid button').forEach(b => b.classList.toggle('on', b.dataset.email === v.paid_by));
+    el.querySelectorAll('#f-method .chip').forEach(b => { const on = b.dataset.method === v.method;
+      b.classList.toggle('on', on); b.style.background = on ? '#1d1d1f' : ''; });
+    el.querySelector('#f-inst').style.display = v.method === 'credito' ? 'flex' : 'none';
+    perCuota();
+  };
+  const perCuota = () => {
+    const n = +el.querySelector('#f-cuotas').value, amount = parseAmount(el.querySelector('#f-amount').value);
+    el.querySelector('#f-per').textContent = n > 1 && amount ? `${money(amount / n, 2)} por cuota` : '';
+  };
+  el.querySelectorAll('#f-method .chip').forEach(b => b.onclick = () => { v.method = v.method === b.dataset.method ? null : b.dataset.method; paint(); });
+  el.querySelector('#f-cuotas').onchange = perCuota;
+  el.querySelector('#f-amount').addEventListener('input', perCuota);
+  const drawCats = () => {
+    const active = state.categories.filter(c => !c.archived || c.id === v.category_id);
+    const box = el.querySelector('#f-cats');
+    box.innerHTML = active.map(c => `<button type="button" class="chip" data-id="${c.id}" data-color="${c.color}">${c.emoji} ${esc(c.name)}</button>`).join('')
+      + '<button type="button" class="chip add" id="f-newcat">＋ Nueva</button>';
+    box.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { readBill(); v.category_id = +b.dataset.id; paint(); drawBill(); });
+    box.querySelector('#f-newcat').onclick = () => editCategory(null, saved => { v.category_id = saved.id; drawCats(); });
+    paint();
+  };
+  el.querySelector('#f-mng').onclick = () => manageCategories(drawCats);
+  /* Service categories (luz, gas, agua) ask for the bill's details */
+  const bill = { ...(exp?.details ?? {}) };
+  const service = () => cat(v.category_id)?.service;
+  const readBill = () => el.querySelectorAll('[data-b]').forEach(i => { bill[i.dataset.b] = i.value; });
+  const drawBill = () => {
+    const sv = service(), box = el.querySelector('#f-bill');
+    el.querySelector('#f-date-l').textContent = sv ? 'Fecha del cargo' : 'Fecha';
+    if (!sv) { box.innerHTML = ''; return; }
+    const num = (k, label) => `<div><label class="f">${label}</label><input class="in" data-b="${k}" inputmode="decimal" placeholder="—"
+      value="${bill[k] === null || bill[k] === undefined ? '' : esc(String(bill[k]).replace('.', ','))}"></div>`;
+    box.innerHTML = `<div class="billbox">
+      <div class="row"><b class="grow">Datos de la factura de ${esc(cat(v.category_id).name.toLowerCase())}</b></div>
+      <div class="small mute">El monto de arriba es el total de la factura. Sólo el período es obligatorio; lo que no tengas, dejalo vacío.</div>
+      <div class="fgrid">
+        <div><label class="f">Período desde *</label><input class="in" type="date" data-b="desde" value="${esc(bill.desde ?? '')}"></div>
+        <div><label class="f">Período hasta *</label><input class="in" type="date" data-b="hasta" value="${esc(bill.hasta ?? '')}"></div>
+        <div><label class="f">Vencimiento</label><input class="in" type="date" data-b="venc" value="${esc(bill.venc ?? '')}"></div>
+        ${num('consumo', sv === 'agua' ? 'Consumo del bimestre (m³)' : sv === 'gas' ? 'Consumo facturado (m³)' : 'Consumo (kWh)')}${num('fijo', 'Cargo fijo $')}${num('variable', 'Cargo por consumo $')}
+        ${num('iva', 'IVA $')}${num('municipal', 'Impuesto municipal $')}${num('provincial', 'ARBA / provincial $')}${num('otros_imp', 'Otros impuestos $')}
+        ${sv === 'luz' ? `<div><label class="f">Categoría tarifa</label><select class="in" data-b="tarifa">
+          ${['', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9'].map(t => `<option value="${t}" ${bill.tarifa === t || (!bill.tarifa && !t) ? 'selected' : ''}>${t || '—'}</option>`).join('')}</select></div>` : ''}
+      </div></div>`;
+  };
+  el.querySelectorAll('#f-paid button').forEach(b => b.onclick = () => { v.paid_by = b.dataset.email; paint(); });
+  drawCats(); drawBill();
+  const save = el.querySelector('#f-save');
+  save.onclick = async () => {
+    const amount = parseAmount(el.querySelector('#f-amount').value);
+    if (!amount) return toast('Poné un monto', true);
+    if (!v.category_id) return toast('Elegí una categoría', true);
+    save.disabled = true;
+    try {
+      const body = { ...v, amount, date: el.querySelector('#f-date').value, note: el.querySelector('#f-note').value.trim(),
+        installments: v.method === 'credito' ? +el.querySelector('#f-cuotas').value : null };
+      if (service()) {
+        readBill();
+        if (!bill.desde || !bill.hasta) { save.disabled = false; return toast('Poné el período de la factura', true); }
+        const n = k => bill[k] === '' || bill[k] === null || bill[k] === undefined ? null : k === 'consumo' ? Number(String(bill[k]).replace(/\./g, '').replace(',', '.')) : parseAmount(String(bill[k]));
+        body.details = { desde: bill.desde, hasta: bill.hasta, venc: bill.venc || null, tarifa: bill.tarifa || null,
+          ...Object.fromEntries(['consumo', 'fijo', 'variable', 'iva', 'municipal', 'provincial', 'otros_imp'].map(k => [k, n(k)])) };
+      }
+      const saved = await api(exp ? `/api/expenses/${exp.id}` : '/api/expenses', { method: exp ? 'PUT' : 'POST', body });
+      toast(exp ? 'Guardado' : `Cargado: ${money(saved.amount, 2)} en ${cat(saved.category_id).name}`);
+      onSaved?.(saved);
+    } catch (e) { toast(e.message, true); }
+    finally { save.disabled = false; }
+  };
+  const ask = on => {
+    const box = el.querySelector('#f-confirm');
+    box.hidden = !on; el.querySelector('#f-del').hidden = on;
+    if (on) box.scrollIntoView({ block: 'end', behavior: 'smooth' });
+  };
+  el.querySelector('#f-del')?.addEventListener('click', () => ask(true));
+  el.querySelector('#f-no')?.addEventListener('click', () => ask(false));
+  el.querySelector('#f-yes')?.addEventListener('click', async e => {
+    e.target.disabled = true;
+    try { await api(`/api/expenses/${exp.id}`, { method: 'DELETE' }); toast('Gasto eliminado'); onSaved?.(null); }
+    catch (err) { toast(err.message, true); e.target.disabled = false; }
+  });
+  if (!exp) el.querySelector('#f-amount').focus();
+}
+
+function openSheet(render) {
+  const bg = document.createElement('div');
+  bg.className = 'sheet-bg';
+  bg.innerHTML = '<div class="sheet"></div>';
+  bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  document.body.append(bg);
+  render(bg.querySelector('.sheet'), () => bg.remove());
+}
+
+function editExpense(exp, after) {
+  openSheet((el, close) => {
+    el.innerHTML = '<div class="row" style="margin-bottom:10px"><h2 class="grow">Editar gasto</h2><button class="link" id="x">Cerrar</button></div><div id="frm"></div>';
+    el.querySelector('#x').onclick = close;
+    expenseForm(el.querySelector('#frm'), exp, () => { close(); after(); });
+  });
+}
+
+function itemHtml(e) {
+  const c = cat(e.category_id);
+  return `<button class="item" data-id="${e.id}">
+    <span class="emo" style="background:${c.color}22">${c.emoji}</span>
+    <span class="grow"><div class="t">${esc(e.note || c.name)}</div>
+      <div class="s">${esc(c.name)}${e.details ? ` · ${shortDate(e.details.desde)} → ${shortDate(e.details.hasta)}` : ''} · pagó ${esc(userName(e.paid_by))}${e.method ? ` · ${METHODS[e.method][0]} ${esc(methodLabel(e))}` : ''}</div></span>
+    <span class="num amt"><b>${money(e.amount, 2)}</b>${e.blue ? `<small>US$ ${(e.amount / e.blue).toLocaleString('es-AR', { maximumFractionDigits: 0 })} · blue ${money(e.blue)}</small>` : ''}</span></button>`;
+}
+
+/* ---------- categories (from Ajustes or right from the expense form) ---------- */
+const categoryItems = () => state.categories.map(c => `<button class="item" data-cat="${c.id}" style="${c.archived ? 'opacity:.5' : ''}">
+  <span class="emo" style="background:${c.color}22">${c.emoji}</span><span class="grow t">${esc(c.name)}${c.archived ? ' <span class="small mute">(archivada)</span>' : ''}</span>
+  <span class="small mute">editar</span></button>`).join('');
+
+function editCategory(c, onDone) {
+  openSheet((el, close) => {
+    el.innerHTML = `<div class="row"><h2 class="grow">${c ? 'Editar' : 'Nueva'} categoría</h2><button class="link" id="x">Cerrar</button></div>
+      <label class="f">Nombre</label><input class="in" id="c-name" maxlength="40" value="${esc(c?.name ?? '')}" placeholder="ej. Mascotas">
+      <div class="grid2" style="gap:0 12px"><div><label class="f">Emoji</label><input class="in" id="c-emoji" maxlength="8" value="${esc(c?.emoji ?? '🏷️')}"></div>
+      <div><label class="f">Color</label><input class="in" type="color" id="c-color" value="${c?.color ?? '#7f8c8d'}" style="height:50px;padding:4px"></div></div>
+      <div style="margin-top:18px;display:grid;gap:8px"><button class="btn" id="c-save">Guardar</button>
+      ${c ? `<button class="btn ghost" id="c-arch">${c.archived ? 'Volver a usar' : 'Archivar (no aparece al cargar)'}</button>` : ''}</div>`;
+    el.querySelector('#x').onclick = close;
+    if (!c) el.querySelector('#c-name').focus();
+    const save = async archived => {
+      try {
+        const body = { name: el.querySelector('#c-name').value, emoji: el.querySelector('#c-emoji').value, color: el.querySelector('#c-color').value, archived };
+        const saved = await api(c ? `/api/categories/${c.id}` : '/api/categories', { method: c ? 'PUT' : 'POST', body });
+        state.categories = await api('/api/categories'); close(); toast('Guardado'); onDone?.(saved);
+      } catch (e) { toast(e.message, true); }
+    };
+    el.querySelector('#c-save').onclick = () => save(c?.archived ?? false);
+    el.querySelector('#c-arch')?.addEventListener('click', () => save(!c.archived));
+  });
+}
+
+function manageCategories(onChange) {
+  openSheet((el, close) => {
+    const draw = () => {
+      el.innerHTML = `<div class="row" style="margin-bottom:10px"><h2 class="grow">Categorías</h2>
+        <button class="link" id="new">+ Nueva</button><button class="link" id="x">Listo</button></div>${categoryItems()}`;
+      el.querySelector('#x').onclick = close;
+      const done = () => { draw(); onChange(); };
+      el.querySelector('#new').onclick = () => editCategory(null, done);
+      el.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => editCategory(state.categories.find(c => c.id === +b.dataset.cat), done));
+    };
+    draw();
+  });
+}
+
+/* ---------- analysis (resumen): filters and series ---------- */
+/* A series key is 'c<categoryId>' for expenses or 's<service>' for bills */
+let S = null; /* last /api/summary, for cards that need more than the points */
+const SVC_EMOJI = { luz: '💡', gas: '🔥', agua: '💧' };
+const series = k => k[0] === 'c' ? cat(+k.slice(1)) : { ...SERVICE[k.slice(1)], emoji: SVC_EMOJI[k.slice(1)] };
+const isService = k => k[0] === 's';
+
+function points(s) {
+  const f = state.filters, keep = k => !f.keys || f.keys.includes(k);
+  const out = [];
+  for (const r of s.expenses) {
+    const sv = cat(r.category_id).service, key = sv ? 's' + sv : 'c' + r.category_id;
+    if (keep(key) && (!f.payer || r.paid_by === f.payer)) out.push({ month: r.month, key, total: r.total, paid_by: r.paid_by, method: r.method ?? 'sin' });
+  }
+  for (const b of s.bills) {
+    const key = 's' + b.service;
+    if (keep(key) && (!f.payer || b.paid_by === f.payer)) out.push({ month: b.month, key, total: b.total, paid_by: b.paid_by });
+  }
+  return out;
+}
+const inMonths = (pts, months) => { const set = new Set(months); return pts.filter(p => set.has(p.month)); };
+const totalOf = pts => sum(pts.map(p => p.total));
+const byKey = pts => {
+  const m = new Map();
+  for (const p of pts) m.set(p.key, (m.get(p.key) ?? 0) + p.total);
+  return new Map([...m].sort((a, b) => b[1] - a[1]));
+};
+const pct = (a, b) => b ? (a / b - 1) * 100 : null;
+const deltaHtml = (a, b, label) => {
+  const d = pct(a, b);
+  return d === null ? `<span class="mute">sin datos ${label}</span>`
+    : `<span class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '+' : ''}${d.toFixed(0)}%</span> <span class="mute">${label} (${money(b)})</span>`;
+};
+const splitHtml = pts => {
+  const g = totalOf(pts.filter(p => !isService(p.key))), sv = totalOf(pts.filter(p => isService(p.key)));
+  return g && sv ? `<div class="small mute">gastos ${money(g)} · servicios ${money(sv)}</div>` : '';
+};
+const allKeys = s => [
+  ...state.categories.filter(c => !c.service && (!c.archived || s.expenses.some(r => r.category_id === c.id))).map(c => 'c' + c.id),
+  ...Object.keys(SERVICE).map(k => 's' + k),
+];
+const saveFilters = () => localStorage.setItem('casa.filters', JSON.stringify(state.filters));
+
+function filtersBar(el, s, onChange) {
+  const f = state.filters;
+  const keys = allKeys(s), same = q => f.keys?.length === keys.filter(k => k[0] === q).length && f.keys.every(k => k[0] === q);
+  const catLabel = !f.keys ? 'Todo' : same('c') ? 'Sólo gastos' : same('s') ? 'Sólo servicios' : f.keys.length === 1 ? `${series(f.keys[0]).emoji} ${series(f.keys[0]).name}` : `${f.keys.length} categorías`;
+  el.innerHTML = `
+    <div class="seg" id="r-mode"><button data-mode="mes">Mes a mes</button><button data-mode="año">Año a año</button></div>
+    <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
+      <button class="chip ${f.keys ? 'set' : ''}" id="r-cats">🏷️ ${esc(catLabel)} ▾</button>
+      <span class="seg small-seg" id="r-payer"><button data-p="">Los dos</button>${state.users.map(u => `<button data-p="${esc(u.email)}">${esc(u.name)}</button>`).join('')}</span>
+      ${f.keys || f.payer ? '<button class="link small" id="r-clear">Limpiar</button>' : ''}
+    </div>
+`;
+  el.querySelectorAll('[data-mode]').forEach(b => { b.classList.toggle('on', b.dataset.mode === f.mode);
+    b.onclick = () => { f.mode = b.dataset.mode; saveFilters(); onChange(); }; });
+  el.querySelectorAll('[data-p]').forEach(b => { b.classList.toggle('on', b.dataset.p === (f.payer ?? ''));
+    b.onclick = () => { f.payer = b.dataset.p || null; saveFilters(); onChange(); }; });
+  el.querySelector('#r-clear')?.addEventListener('click', () => { f.keys = null; f.payer = null; saveFilters(); onChange(); });
+  el.querySelector('#r-cats').onclick = () => pickSeries(s, onChange);
+}
+
+function pickSeries(s, onChange) {
+  const keys = allKeys(s);
+  let sel = new Set(state.filters.keys ?? keys);
+  openSheet((el, close) => {
+    const chips = list => list.map(k => { const x = series(k), on = sel.has(k);
+      return `<button class="chip ${on ? 'on' : ''}" style="${on ? `background:${x.color}` : ''}" data-k="${k}">${x.emoji} ${esc(x.name)}</button>`; }).join('');
+    const draw = () => {
+      el.innerHTML = `<div class="row"><h2 class="grow">Qué mostrar</h2><button class="link" id="x">Cerrar</button></div>
+        <div class="row" style="flex-wrap:wrap;gap:6px;margin:10px 0">
+          <button class="link small" data-q="all">Todo</button><button class="link small" data-q="c">Sólo gastos</button>
+          <button class="link small" data-q="s">Sólo servicios</button><button class="link small" data-q="none">Ninguna</button></div>
+        <label class="f">Gastos</label><div class="chips">${chips(keys.filter(k => !isService(k)))}</div>
+        <label class="f">Servicios</label><div class="chips">${chips(keys.filter(isService))}</div>
+        <button class="btn" id="apply" style="margin-top:18px">Aplicar</button>`;
+      el.querySelector('#x').onclick = close;
+      el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { sel.has(b.dataset.k) ? sel.delete(b.dataset.k) : sel.add(b.dataset.k); draw(); });
+      el.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
+        const q = b.dataset.q;
+        sel = new Set(q === 'all' ? keys : q === 'none' ? [] : keys.filter(k => k[0] === q)); draw();
+      });
+      el.querySelector('#apply').onclick = () => {
+        if (!sel.size) return toast('Elegí al menos una', true);
+        state.filters.keys = keys.every(k => sel.has(k)) ? null : [...sel];
+        saveFilters(); close(); onChange();
+      };
+    };
+    draw();
+  });
+}
+
+const PAYER_COLORS = ['#1d1d1f', '#e67e22'];
+function payerCard(pts, months, labels) {
+  const exp = pts.filter(p => p.paid_by && months.includes(p.month));
+  const cur = state.filters.mode === 'año' ? exp : exp.filter(p => p.month === state.month);
+  const all = totalOf(cur);
+  if (state.users.length !== 2) return '';
+  const payers = state.users.map((u, i) => ({ ...u, color: PAYER_COLORS[i], total: totalOf(cur.filter(p => p.paid_by === u.email)) }));
+  const [a, b] = payers, balance = a.total - all / 2;
+  const top = u => [...byKey(cur.filter(p => p.paid_by === u.email))].slice(0, 4)
+    .map(([k, t]) => `<div class="row small" style="margin-top:4px"><span class="grow">${series(k).emoji} ${esc(series(k).name)}</span><span class="num">${money(t)}</span></div>`).join('');
+  return `<div class="card"><h2>Quién va poniendo</h2>
+    ${all ? `${payers.map(p => `<div class="row small" style="margin-top:8px"><span class="grow"><b>${esc(p.name)}</b></span><span class="num">${money(p.total)} · ${((p.total / all) * 100).toFixed(0)}%</span></div>
+      <div class="bar"><i style="width:${(p.total / all) * 100}%;background:${p.color}"></i></div>`).join('')}
+    ${state.filters.payer ? '' : `<p class="small" style="margin:12px 0 0">${Math.abs(balance) < 1 ? 'Están parejos.' :
+      `Si van a mitades, <b>${esc((balance > 0 ? b : a).name)}</b> le debe <b>${money(Math.abs(balance))}</b> a ${esc((balance > 0 ? a : b).name)}.`}</p>`}
+    <div class="grid2" style="margin-top:12px">${payers.map(p => `<div><div class="small mute">En qué puso ${esc(p.name)}</div>${top(p) || '<div class="small mute">—</div>'}</div>`).join('')}</div>`
+    : '<div class="empty">Nada cargado en el período</div>'}
+    <canvas id="c-payers" style="margin-top:14px"></canvas>
+</div>`;
+}
+function payerChart(el, pts, months, labels) {
+  const c = el.querySelector('#c-payers');
+  if (!c) return;
+  chart(c, { type: 'bar',
+    data: { labels, datasets: state.users.map((u, i) => ({ label: u.name, backgroundColor: PAYER_COLORS[i],
+      data: months.map(m => totalOf(pts.filter(p => p.month === m && p.paid_by === u.email))) })) },
+    options: { scales: { y: { ticks: { callback: v => money(v) } } },
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } }, tooltip: { callbacks: { label: moneyTip } } } } });
+}
+
+function methodCard(cur) {
+  const exp = cur.filter(p => p.method);
+  const all = totalOf(exp);
+  if (!all) return '';
+  const rows = Object.entries({ ...Object.fromEntries(Object.entries(METHODS).map(([k, [ic, l]]) => [k, `${ic} ${l}`])), sin: '❔ Sin dato' })
+    .map(([k, label]) => [label, totalOf(exp.filter(p => p.method === k))]).filter(([, t]) => t).sort((a, b) => b[1] - a[1]);
+  return `<div class="card"><h2>Cómo se pagó</h2>${rows.map(([label, t]) => `<div class="row small" style="margin-top:10px">
+    <span class="grow">${label}</span><span class="mute" style="font-size:12px">${((t / all) * 100).toFixed(0)}%</span><span class="num"><b>${money(t)}</b></span></div>
+    <div class="bar"><i style="width:${(t / all) * 100}%;background:#1d1d1f"></i></div>`).join('')}
+    <p class="small mute" style="margin:10px 0 0">Lo cargado en la app; las compras en cuotas cuentan entero en el mes de la compra.</p></div>`;
+}
+
+/* First installment is charged the month after the purchase */
+function installmentsCard(s) {
+  const now = today().slice(0, 7), next = Array.from({ length: 6 }, (_, i) => addMonths(now, i));
+  const f = state.filters, keep = i => (!f.payer || i.paid_by === f.payer) && (!f.keys || f.keys.includes('c' + i.category_id));
+  const plans = s.installments.filter(keep).map(i => {
+    const first = addMonths(i.date.slice(0, 7), 1), last = addMonths(first, i.installments - 1);
+    const paid = Math.max(0, Math.min(i.installments, monthsBetween(first, now)));
+    return { ...i, per: i.amount / i.installments, first, last, paid };
+  }).filter(p => p.last >= now);
+  if (!plans.length) return '';
+  const due = next.map(m => sum(plans.filter(p => p.first <= m && m <= p.last).map(p => p.per)));
+  const pending = sum(plans.map(p => p.per * (p.installments - p.paid)));
+  return `<div class="card"><h2>Cuotas que vienen</h2>
+    <div class="row small"><span class="grow mute">Falta pagar en total</span><span class="num"><b>${money(pending)}</b></span></div>
+    <div class="cuotas">${next.map((m, i) => `<div><div class="small mute">${shortMonth(m)}</div><div class="num"><b>${money(due[i])}</b></div></div>`).join('')}</div>
+    ${plans.slice(0, 6).map(planRow).join('')}
+    ${plans.length > 6 ? `<details><summary class="small mute" style="margin-top:10px;cursor:pointer">Ver todas (${plans.length})</summary>${plans.slice(6).map(planRow).join('')}</details>` : ''}</div>`;
+}
+const planRow = p => `<div class="row small" style="margin-top:8px"><span class="grow">${cat(p.category_id).emoji} ${esc(p.note && p.note !== '[prueba]' ? p.note : cat(p.category_id).name)}
+  <span class="mute">· cuota ${Math.min(p.paid + 1, p.installments)} de ${p.installments}, hasta ${shortMonth(p.last)}</span></span><span class="num">${money(p.per)}</span></div>`;
+const monthsBetween = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5) - +a.slice(5));
+
+function detailCard(title, cur, prev, prevLabel, curSame = cur) {
+  const all = sum([...cur.values()]);
+  return `<div class="card"><h2>${title}</h2>${[...cur].map(([k, t]) => {
+    const x = series(k), p = prev.get(k), c = curSame.get(k) ?? 0;
+    return `<div class="row small" style="margin-top:10px"><span class="grow">${x.emoji} ${esc(x.name)}</span>
+      ${p ? `<span class="${c >= p ? 'up' : 'down'}" style="font-size:12px" title="vs ${prevLabel}">${c >= p ? '▲' : '▼'} ${Math.abs(pct(c, p)).toFixed(0)}%</span>` : ''}
+      <span class="num"><b>${money(t)}</b></span></div>
+      <div class="bar"><i style="width:${(t / all) * 100}%;background:${x.color}"></i></div>`;
+  }).join('') || '<div class="empty">—</div>'}${cur.size ? `<p class="small mute" style="margin:10px 0 0">▲▼ contra ${prevLabel}</p>` : ''}</div>`;
+}
+
+const moneyTip = c => `${c.dataset.label ?? c.label}: ${money(c.raw)}`;
+function donut(el, cur) {
+  chart(el, { type: 'doughnut',
+    data: { labels: [...cur.keys()].map(k => series(k).name), datasets: [{ data: [...cur.values()], backgroundColor: [...cur.keys()].map(k => series(k).color) }] },
+    options: { plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } }, tooltip: { callbacks: { label: c => `${c.label}: ${money(c.raw)}` } } } } });
+}
+function stacked(el, labels, months, pts) {
+  const keys = [...byKey(inMonths(pts, months)).keys()];
+  chart(el, { type: 'bar',
+    data: { labels, datasets: keys.map(k => ({ label: series(k).name, backgroundColor: series(k).color + (isService(k) ? 'aa' : ''),
+      data: months.map(m => totalOf(pts.filter(p => p.month === m && p.key === k))) })) },
+    options: { scales: { x: { stacked: true }, y: { stacked: true, ticks: { callback: v => money(v) } } },
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } },
+        tooltip: { callbacks: { label: moneyTip, footer: it => 'Total: ' + money(sum(it.map(i => i.raw))) } } } } });
+}
+
+function monthView(el, pts) {
+  const m = state.month, prev = addMonths(m, -1), lastYear = addMonths(m, -12);
+  const cur = inMonths(pts, [m]), t = totalOf(cur);
+  const months = Array.from({ length: 12 }, (_, i) => addMonths(m, i - 11));
+  el.innerHTML = `
+    <div class="card"><div class="mute small">Total · ${monthLabel(m)}</div>
+      <div class="big">${money(t)}</div>${splitHtml(cur)}
+      <div class="small" style="margin-top:6px">${deltaHtml(t, totalOf(inMonths(pts, [prev])), `vs ${shortMonth(prev)}`)}</div>
+      <div class="small">${deltaHtml(t, totalOf(inMonths(pts, [lastYear])), `vs ${shortMonth(lastYear)}`)}</div></div>
+    ${payerCard(pts, months, months.map(shortMonth))}
+    <div class="grid2">${methodCard(cur)}${installmentsCard(S)}</div>
+    <div class="grid2">
+      <div class="card"><h2>Por categoría</h2>${t ? '<canvas id="c-donut"></canvas>' : '<div class="empty">Nada en este mes</div>'}</div>
+      ${detailCard('Detalle', byKey(cur), byKey(inMonths(pts, [prev])), shortMonth(prev))}
+    </div>
+    <div class="card"><h2>Últimos 12 meses</h2><canvas id="c-months"></canvas>
+      <p class="small mute" style="margin:8px 0 0">Las facturas de servicios cuentan en el mes en que se emitieron.</p></div>`;
+  if (t) donut(el.querySelector('#c-donut'), byKey(cur));
+  stacked(el.querySelector('#c-months'), months.map(shortMonth), months, pts);
+  payerChart(el, pts, months, months.map(shortMonth));
+}
+
+function yearView(el, pts) {
+  const y = +state.month.slice(0, 4), now = today().slice(0, 7);
+  const monthsOf = yy => Array.from({ length: 12 }, (_, i) => `${yy}-${String(i + 1).padStart(2, '0')}`);
+  const ms = monthsOf(y), prevMs = monthsOf(y - 1);
+  const upTo = String(y) === now.slice(0, 4) ? +now.slice(5) : 12;
+  const cur = inMonths(pts, ms), t = totalOf(cur);
+  /* Year over year only counts months with data in both years, so a half-loaded year does not inflate the change */
+  const has = m => pts.some(p => p.month === m);
+  const both = ms.map((m, i) => i).filter(i => i < upTo && has(ms[i]) && has(prevMs[i]));
+  const curYtd = inMonths(pts, both.map(i => ms[i])), prevYtd = inMonths(pts, both.map(i => prevMs[i]));
+  const label = both.length === 12 ? String(y - 1) : both.length ? `${y - 1}, ${both.length === 1 ? 'mismo mes' : `mismos ${both.length} meses`}` : String(y - 1);
+  const prevMonthsWithData = prevMs.filter(has).length;
+  /* Per category too: each one only over the months it has in both years */
+  const cmpCur = new Map(), cmpPrev = new Map();
+  for (const k of byKey(cur).keys()) {
+    const hasK = m => pts.some(p => p.key === k && p.month === m);
+    const idx = both.filter(i => hasK(ms[i]) && hasK(prevMs[i]));
+    if (!idx.length) continue;
+    cmpCur.set(k, totalOf(inMonths(pts, idx.map(i => ms[i])).filter(p => p.key === k)));
+    cmpPrev.set(k, totalOf(inMonths(pts, idx.map(i => prevMs[i])).filter(p => p.key === k)));
+  }
+  const years = [...new Set(pts.map(p => p.month.slice(0, 4)))].sort();
+  el.innerHTML = `
+    <div class="grid2">
+      <div class="card"><div class="mute small">Total ${y}${upTo < 12 ? ` (hasta ${MONTHS[upTo - 1]})` : ''}</div>
+        <div class="big">${money(t)}</div>${splitHtml(cur)}
+        <div class="small" style="margin-top:6px">${both.length ? deltaHtml(totalOf(curYtd), totalOf(prevYtd), `vs ${label}`) : `<span class="mute">sin datos de ${y - 1} para comparar</span>`}</div></div>
+      <div class="card"><div class="mute small">Promedio por mes</div>
+        <div class="big">${money(t / Math.max(1, ms.filter(has).length))}</div>
+        <div class="small mute">${prevMonthsWithData ? `${y - 1}: ${money(totalOf(inMonths(pts, prevMs)) / prevMonthsWithData)} por mes (${prevMonthsWithData} ${prevMonthsWithData === 1 ? 'mes' : 'meses'} con datos)` : `${ms.filter(has).length} meses con datos en ${y}`}</div></div>
+    </div>
+    <div class="card"><h2>Mes a mes: ${y} contra ${y - 1}</h2><canvas id="c-yoy"></canvas></div>
+    ${payerCard(pts, ms, MONTHS.map(x => x.slice(0, 3)))}
+    <div class="grid2">${methodCard(cur)}${installmentsCard(S)}</div>
+    <div class="grid2">
+      ${detailCard(`Por categoría en ${y}`, byKey(cur), cmpPrev, `${y - 1}, mismos meses`, cmpCur)}
+      <div class="card"><h2>Año a año</h2>${years.length ? '<canvas id="c-years"></canvas>' : '<div class="empty">—</div>'}</div>
+    </div>
+    <div class="card"><h2>${y} por categoría</h2><canvas id="c-stack"></canvas></div>`;
+  const perMonth = list => list.map(m => totalOf(pts.filter(p => p.month === m)) || null);
+  chart(el.querySelector('#c-yoy'), { type: 'bar',
+    data: { labels: MONTHS.map(x => x.slice(0, 3)), datasets: [
+      { label: String(y - 1), data: perMonth(prevMs), backgroundColor: '#c9c8c2' },
+      { label: String(y), data: perMonth(ms), backgroundColor: '#1d1d1f' }] },
+    options: { scales: { y: { ticks: { callback: v => money(v) } } },
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } }, tooltip: { callbacks: { label: moneyTip } } } } });
+  if (years.length) chart(el.querySelector('#c-years'), { type: 'bar',
+    data: { labels: years, datasets: [{ label: 'Total', data: years.map(yy => totalOf(pts.filter(p => p.month.startsWith(yy)))),
+      backgroundColor: years.map(yy => +yy === y ? '#1d1d1f' : '#c9c8c2') }] },
+    options: { scales: { y: { ticks: { callback: v => money(v) } } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: moneyTip } } } } });
+  stacked(el.querySelector('#c-stack'), MONTHS.map(x => x.slice(0, 3)), ms, pts);
+  payerChart(el, pts, ms, MONTHS.map(x => x.slice(0, 3)));
+}
+
+/* ---------- views ---------- */
+const VIEWS = {
+  async cargar(view) {
+    view.innerHTML = `<div class="split"><div class="card" id="form"></div>
+      <div><h2 style="font-size:15px;margin:4px 4px 8px" class="mute">Últimos cargados <span class="small">· tocá uno para editarlo o eliminarlo</span></h2><div id="recent"></div></div></div>`;
+    const recent = async () => {
+      const list = (await api('/api/expenses')).slice(0, 8);
+      view.querySelector('#recent').innerHTML = list.length ? list.map(itemHtml).join('') : '<div class="empty">Todavía no hay gastos</div>';
+      view.querySelectorAll('#recent .item').forEach(b => b.onclick = () => editExpense(list.find(x => x.id === +b.dataset.id), recent));
+    };
+    const fresh = () => expenseForm(view.querySelector('#form'), null, () => { fresh(); recent(); });
+    fresh(); await recent();
+  },
+
+  async gastos(view) {
+    const list = await api(`/api/expenses?month=${state.month}`);
+    let filter = null;
+    const draw = () => {
+      const shown = filter ? list.filter(e => e.category_id === filter) : list;
+      const used = [...new Set(list.map(e => e.category_id))].map(cat).sort((a, b) => a.name.localeCompare(b.name));
+      const byDay = Map.groupBy(shown, e => e.date);
+      view.innerHTML = `
+        <div class="card"><div class="mute small">${filter ? esc(cat(filter).name) + ' · ' : ''}${monthLabel(state.month)}</div>
+          <div class="big">${money(sum(shown.map(e => e.amount)), 2)}</div>
+          <div class="mute small">${shown.length} gastos${shown.length ? ' · tocá uno para editarlo o eliminarlo' : ''}</div></div>
+        ${used.length > 1 ? `<div class="chips" style="margin:4px 0 6px">
+          <button class="chip ${!filter ? 'on' : ''}" style="${!filter ? 'background:#1d1d1f' : ''}" data-f="">Todas</button>
+          ${used.map(c => `<button class="chip ${filter === c.id ? 'on' : ''}" style="${filter === c.id ? `background:${c.color}` : ''}" data-f="${c.id}">${c.emoji} ${esc(c.name)}</button>`).join('')}</div>` : ''}
+        ${shown.length ? [...byDay].map(([d, es]) => `<div class="day"><span>${dayLabel(d)}</span><span class="num">${money(sum(es.map(e => e.amount)), 2)}</span></div>${es.map(itemHtml).join('')}`).join('')
+          : `<div class="empty">No hay gastos en ${monthLabel(state.month)}.<br><br><a href="#/cargar">Cargar uno</a></div>`}`;
+      view.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filter = b.dataset.f ? +b.dataset.f : null; draw(); });
+      view.querySelectorAll('.item').forEach(b => b.onclick = () => editExpense(list.find(x => x.id === +b.dataset.id), route));
+    };
+    draw();
+  },
+
+  async resumen(view) {
+    const s = await api('/api/summary');
+    const draw = () => {
+      destroyCharts();
+      const pts = points(s);
+      view.innerHTML = `<div class="card filters" id="filters"></div><div id="body"></div>`;
+      filtersBar(view.querySelector('#filters'), s, () => route());
+      S = s;
+      (state.filters.mode === 'año' ? yearView : monthView)(view.querySelector('#body'), pts);
+    };
+    draw();
+  },
+
+  async servicios(view) {
+    view.innerHTML = '<iframe class="services" src="/servicios.html" title="Servicios"></iframe>';
+  },
+
+  async ajustes(view) {
+    const draw = () => {
+      view.innerHTML = `
+        <div class="card row">${state.me.picture ? `<img src="${esc(state.me.picture)}" width="40" height="40" style="border-radius:50%" alt="" referrerpolicy="no-referrer">` : '<span style="font-size:30px">🙂</span>'}
+          <div class="grow"><b>${esc(state.me.name)}</b><div class="small mute">${esc(state.me.email)}</div></div>
+          <button class="link" id="logout">Salir</button></div>
+        <div class="card"><div class="row" style="margin-bottom:6px"><h2 class="grow" style="margin:0">Categorías</h2>
+          <button class="link" id="newcat">+ Nueva</button></div>
+          ${categoryItems()}</div>
+        <p class="small mute" style="text-align:center">Casa · ${state.users.map(u => esc(u.name)).join(' y ')}</p>`;
+      view.querySelector('#logout').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); state.me = null; location.hash = ''; renderLogin(); };
+      view.querySelector('#newcat').onclick = () => editCategory(null, draw);
+      view.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => editCategory(state.categories.find(c => c.id === +b.dataset.cat), draw));
+    };
+    draw();
+  },
+};
+
+/* ---------- boot ---------- */
+async function boot() {
+  try { state.me ??= await api('/api/me'); }
+  catch { return; }
+  [state.users, state.categories] = await Promise.all([api('/api/users'), api('/api/categories')]);
+  route();
+}
+window.addEventListener('hashchange', route);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+boot();
