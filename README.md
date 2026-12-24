@@ -7,7 +7,7 @@ who is putting in how much, and whether the basic cost of electricity, gas and w
 Built for Argentina: amounts in pesos, the blue dollar rate stored on every expense, and bills from
 Edenor (electricity), Naturgy (gas) and AySA (water).
 
-The screenshots use made-up data.
+The screenshots use made-up data. [Before and after the redesign](docs/REDESIGN.md).
 
 | Log an expense | Utility bill details | Expenses of the month | Delete with confirmation |
 | --- | --- | --- | --- |

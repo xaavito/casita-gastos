@@ -4,7 +4,7 @@ const $app = document.getElementById('app');
 const MONTHS = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
 const METHODS = { efectivo: ['💵', 'Efectivo'], debito: ['💳', 'Débito'], credito: ['💳', 'Crédito'], transferencia: ['🏦', 'Transferencia'], mercadopago: ['📱', 'Mercado Pago'] };
 const methodLabel = e => e.method ? `${METHODS[e.method][1]}${e.installments > 1 ? ` en ${e.installments} cuotas` : ''}` : '';
-const SERVICE = { luz: { name: 'Luz', color: '#d99a00' }, gas: { name: 'Gas', color: '#2f6fdb' }, agua: { name: 'Agua', color: '#13a39a' } };
+const SERVICE = { luz: { name: 'Luz', color: '#f28e2b' }, gas: { name: 'Gas', color: '#4e79a7' }, agua: { name: 'Agua', color: '#499894' } };
 
 const state = { me: null, users: [], categories: [], month: new Date().toISOString().slice(0, 7), charts: [],
   filters: { mode: 'mes', keys: null, payer: null, ...JSON.parse(localStorage.getItem('casa.filters') ?? '{}') } };
@@ -17,7 +17,7 @@ const monthLabel = m => `${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}`;
 const shortMonth = m => `${MONTHS[+m.slice(5) - 1].slice(0, 3)} ${m.slice(2, 4)}`;
 const addMonths = (m, k) => { const d = new Date(+m.slice(0, 4), +m.slice(5) - 1 + k, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const sum = a => a.reduce((s, x) => s + x, 0);
-const cat = id => state.categories.find(c => c.id === id) ?? { name: '?', emoji: '❔', color: '#999' };
+const cat = id => state.categories.find(c => c.id === id) ?? { name: '?', emoji: '❔', color: '#94a3b8' };
 const userName = email => state.users.find(u => u.email === email)?.name ?? email;
 const shortDate = d => d ? `${+d.slice(8)}/${+d.slice(5, 7)}` : '?';
 const dayLabel = d => new Date(d + 'T12:00').toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -47,7 +47,7 @@ async function renderLogin() {
   destroyCharts();
   const cfg = await api('/api/config');
   $app.innerHTML = `<div class="login"><div class="card">
-    <div class="logo">🏠</div><h1>Casa</h1>
+    <div class="logo"><img src="/icons/icon.svg" alt=""></div><h1>Casa</h1>
     <p class="mute">Gastos de la casa y servicios</p>
     <div class="stack">
       <div id="gbtn"></div>
@@ -78,9 +78,16 @@ const loadScript = src => new Promise((ok, ko) => {
 });
 
 /* ---------- shell ---------- */
-const TABS = [
-  ['cargar', '➕', 'Cargar'], ['gastos', '🧾', 'Gastos'], ['resumen', '📊', 'Resumen'], ['servicios', '⚡', 'Servicios'], ['ajustes', '⚙️', 'Ajustes'],
-];
+/* Line icons drawn on a 24px grid */
+const ICON = {
+  cargar: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  gastos: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  resumen: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  servicios: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  ajustes: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+};
+const icon = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+const TABS = [['cargar', 'Cargar'], ['gastos', 'Gastos'], ['resumen', 'Resumen'], ['servicios', 'Servicios'], ['ajustes', 'Ajustes']];
 const TITLES = { cargar: 'Cargar gasto', gastos: 'Gastos', resumen: 'Resumen', servicios: 'Luz, gas y agua', ajustes: 'Ajustes' };
 const WITH_MONTH = new Set(['gastos', 'resumen']);
 
@@ -92,7 +99,8 @@ function shell(tab) {
         <span>${step === 12 ? state.month.slice(0, 4) : shortMonth(state.month)}</span><button data-m="${step}" aria-label="Siguiente">›</button></div>` : ''}
     </header>
     <main class="view" id="view"></main>
-    <nav class="tabs">${TABS.map(([k, ic, l]) => `<a href="#/${k}" class="${k === tab ? 'on' : ''}"><span class="ic">${ic}</span>${l}</a>`).join('')}</nav>`;
+    <nav class="tabs"><div class="brand"><img src="/icons/icon.svg" alt="">Casa</div>
+      ${TABS.map(([k, l]) => `<a href="#/${k}" class="${k === tab ? 'on' : ''}">${icon(k)}${l}</a>`).join('')}</nav>`;
   $app.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { state.month = addMonths(state.month, +b.dataset.m); route(); });
   return document.getElementById('view');
 }
@@ -137,10 +145,10 @@ function expenseForm(el, exp, onSaved) {
     </div>`;
   const paint = () => {
     el.querySelectorAll('#f-cats [data-id]').forEach(b => { const on = +b.dataset.id === v.category_id;
-      b.classList.toggle('on', on); b.style.background = on ? b.dataset.color : ''; });
+      b.classList.toggle('on', on); b.style.setProperty('--c', b.dataset.color); });
     el.querySelectorAll('#f-paid button').forEach(b => b.classList.toggle('on', b.dataset.email === v.paid_by));
     el.querySelectorAll('#f-method .chip').forEach(b => { const on = b.dataset.method === v.method;
-      b.classList.toggle('on', on); b.style.background = on ? '#1d1d1f' : ''; });
+      b.classList.toggle('on', on); });
     el.querySelector('#f-inst').style.display = v.method === 'credito' ? 'flex' : 'none';
     perCuota();
   };
@@ -243,7 +251,7 @@ function editExpense(exp, after) {
 function itemHtml(e) {
   const c = cat(e.category_id);
   return `<button class="item" data-id="${e.id}">
-    <span class="emo" style="background:${c.color}22">${c.emoji}</span>
+    <span class="emo" style="background:${c.color}1f">${c.emoji}</span>
     <span class="grow"><div class="t">${esc(e.note || c.name)}</div>
       <div class="s">${esc(c.name)}${e.details ? ` · ${shortDate(e.details.desde)} → ${shortDate(e.details.hasta)}` : ''} · pagó ${esc(userName(e.paid_by))}${e.method ? ` · ${METHODS[e.method][0]} ${esc(methodLabel(e))}` : ''}</div></span>
     <span class="num amt"><b>${money(e.amount, 2)}</b>${e.blue ? `<small>US$ ${(e.amount / e.blue).toLocaleString('es-AR', { maximumFractionDigits: 0 })} · blue ${money(e.blue)}</small>` : ''}</span></button>`;
@@ -251,7 +259,7 @@ function itemHtml(e) {
 
 /* ---------- categories (from Ajustes or right from the expense form) ---------- */
 const categoryItems = () => state.categories.map(c => `<button class="item" data-cat="${c.id}" style="${c.archived ? 'opacity:.5' : ''}">
-  <span class="emo" style="background:${c.color}22">${c.emoji}</span><span class="grow t">${esc(c.name)}${c.archived ? ' <span class="small mute">(archivada)</span>' : ''}</span>
+  <span class="emo" style="background:${c.color}1f">${c.emoji}</span><span class="grow t">${esc(c.name)}${c.archived ? ' <span class="small mute">(archivada)</span>' : ''}</span>
   <span class="small mute">editar</span></button>`).join('');
 
 function editCategory(c, onDone) {
@@ -259,7 +267,7 @@ function editCategory(c, onDone) {
     el.innerHTML = `<div class="row"><h2 class="grow">${c ? 'Editar' : 'Nueva'} categoría</h2><button class="link" id="x">Cerrar</button></div>
       <label class="f">Nombre</label><input class="in" id="c-name" maxlength="40" value="${esc(c?.name ?? '')}" placeholder="ej. Mascotas">
       <div class="grid2" style="gap:0 12px"><div><label class="f">Emoji</label><input class="in" id="c-emoji" maxlength="8" value="${esc(c?.emoji ?? '🏷️')}"></div>
-      <div><label class="f">Color</label><input class="in" type="color" id="c-color" value="${c?.color ?? '#7f8c8d'}" style="height:50px;padding:4px"></div></div>
+      <div><label class="f">Color</label><input class="in" type="color" id="c-color" value="${c?.color ?? '#4e79a7'}" style="height:50px;padding:4px"></div></div>
       <div style="margin-top:18px;display:grid;gap:8px"><button class="btn" id="c-save">Guardar</button>
       ${c ? `<button class="btn ghost" id="c-arch">${c.archived ? 'Volver a usar' : 'Archivar (no aparece al cargar)'}</button>` : ''}</div>`;
     el.querySelector('#x').onclick = close;
@@ -358,7 +366,7 @@ function pickSeries(s, onChange) {
   let sel = new Set(state.filters.keys ?? keys);
   openSheet((el, close) => {
     const chips = list => list.map(k => { const x = series(k), on = sel.has(k);
-      return `<button class="chip ${on ? 'on' : ''}" style="${on ? `background:${x.color}` : ''}" data-k="${k}">${x.emoji} ${esc(x.name)}</button>`; }).join('');
+      return `<button class="chip ${on ? 'on' : ''}" style="--c:${x.color}" data-k="${k}">${x.emoji} ${esc(x.name)}</button>`; }).join('');
     const draw = () => {
       el.innerHTML = `<div class="row"><h2 class="grow">Qué mostrar</h2><button class="link" id="x">Cerrar</button></div>
         <div class="row" style="flex-wrap:wrap;gap:6px;margin:10px 0">
@@ -383,7 +391,7 @@ function pickSeries(s, onChange) {
   });
 }
 
-const PAYER_COLORS = ['#1d1d1f', '#e67e22'];
+const PAYER_COLORS = ['#4f46e5', '#f59e0b'];
 function payerCard(pts, months, labels) {
   const exp = pts.filter(p => p.paid_by && months.includes(p.month));
   const cur = state.filters.mode === 'año' ? exp : exp.filter(p => p.month === state.month);
@@ -410,7 +418,7 @@ function payerChart(el, pts, months, labels) {
     data: { labels, datasets: state.users.map((u, i) => ({ label: u.name, backgroundColor: PAYER_COLORS[i],
       data: months.map(m => totalOf(pts.filter(p => p.month === m && p.paid_by === u.email))) })) },
     options: { scales: { y: { ticks: { callback: v => money(v) } } },
-      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } }, tooltip: { callbacks: { label: moneyTip } } } } });
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 8, boxHeight: 8 } }, tooltip: { callbacks: { label: moneyTip } } } } });
 }
 
 function methodCard(cur) {
@@ -421,7 +429,7 @@ function methodCard(cur) {
     .map(([k, label]) => [label, totalOf(exp.filter(p => p.method === k))]).filter(([, t]) => t).sort((a, b) => b[1] - a[1]);
   return `<div class="card"><h2>Cómo se pagó</h2>${rows.map(([label, t]) => `<div class="row small" style="margin-top:10px">
     <span class="grow">${label}</span><span class="mute" style="font-size:12px">${((t / all) * 100).toFixed(0)}%</span><span class="num"><b>${money(t)}</b></span></div>
-    <div class="bar"><i style="width:${(t / all) * 100}%;background:#1d1d1f"></i></div>`).join('')}
+    <div class="bar"><i style="width:${(t / all) * 100}%;background:#4f46e5"></i></div>`).join('')}
     <p class="small mute" style="margin:10px 0 0">Lo cargado en la app; las compras en cuotas cuentan entero en el mes de la compra.</p></div>`;
 }
 
@@ -462,15 +470,15 @@ const moneyTip = c => `${c.dataset.label ?? c.label}: ${money(c.raw)}`;
 function donut(el, cur) {
   chart(el, { type: 'doughnut',
     data: { labels: [...cur.keys()].map(k => series(k).name), datasets: [{ data: [...cur.values()], backgroundColor: [...cur.keys()].map(k => series(k).color) }] },
-    options: { plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } }, tooltip: { callbacks: { label: c => `${c.label}: ${money(c.raw)}` } } } } });
+    options: { plugins: { legend: { position: 'bottom', labels: { boxWidth: 8, boxHeight: 8 } }, tooltip: { callbacks: { label: c => `${c.label}: ${money(c.raw)}` } } } } });
 }
 function stacked(el, labels, months, pts) {
   const keys = [...byKey(inMonths(pts, months)).keys()];
   chart(el, { type: 'bar',
-    data: { labels, datasets: keys.map(k => ({ label: series(k).name, backgroundColor: series(k).color + (isService(k) ? 'aa' : ''),
+    data: { labels, datasets: keys.map(k => ({ label: series(k).name, backgroundColor: series(k).color, borderRadius: 2,
       data: months.map(m => totalOf(pts.filter(p => p.month === m && p.key === k))) })) },
     options: { scales: { x: { stacked: true }, y: { stacked: true, ticks: { callback: v => money(v) } } },
-      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } },
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 8, boxHeight: 8 } },
         tooltip: { callbacks: { label: moneyTip, footer: it => 'Total: ' + money(sum(it.map(i => i.raw))) } } } } });
 }
 
@@ -538,13 +546,13 @@ function yearView(el, pts) {
   const perMonth = list => list.map(m => totalOf(pts.filter(p => p.month === m)) || null);
   chart(el.querySelector('#c-yoy'), { type: 'bar',
     data: { labels: MONTHS.map(x => x.slice(0, 3)), datasets: [
-      { label: String(y - 1), data: perMonth(prevMs), backgroundColor: '#c9c8c2' },
-      { label: String(y), data: perMonth(ms), backgroundColor: '#1d1d1f' }] },
+      { label: String(y - 1), data: perMonth(prevMs), backgroundColor: '#cbd5e1' },
+      { label: String(y), data: perMonth(ms), backgroundColor: '#4f46e5' }] },
     options: { scales: { y: { ticks: { callback: v => money(v) } } },
-      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } }, tooltip: { callbacks: { label: moneyTip } } } } });
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 8, boxHeight: 8 } }, tooltip: { callbacks: { label: moneyTip } } } } });
   if (years.length) chart(el.querySelector('#c-years'), { type: 'bar',
     data: { labels: years, datasets: [{ label: 'Total', data: years.map(yy => totalOf(pts.filter(p => p.month.startsWith(yy)))),
-      backgroundColor: years.map(yy => +yy === y ? '#1d1d1f' : '#c9c8c2') }] },
+      backgroundColor: years.map(yy => +yy === y ? '#4f46e5' : '#cbd5e1') }] },
     options: { scales: { y: { ticks: { callback: v => money(v) } } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: moneyTip } } } } });
   stacked(el.querySelector('#c-stack'), MONTHS.map(x => x.slice(0, 3)), ms, pts);
   payerChart(el, pts, ms, MONTHS.map(x => x.slice(0, 3)));
@@ -576,8 +584,8 @@ const VIEWS = {
           <div class="big">${money(sum(shown.map(e => e.amount)), 2)}</div>
           <div class="mute small">${shown.length} gastos${shown.length ? ' · tocá uno para editarlo o eliminarlo' : ''}</div></div>
         ${used.length > 1 ? `<div class="chips" style="margin:4px 0 6px">
-          <button class="chip ${!filter ? 'on' : ''}" style="${!filter ? 'background:#1d1d1f' : ''}" data-f="">Todas</button>
-          ${used.map(c => `<button class="chip ${filter === c.id ? 'on' : ''}" style="${filter === c.id ? `background:${c.color}` : ''}" data-f="${c.id}">${c.emoji} ${esc(c.name)}</button>`).join('')}</div>` : ''}
+          <button class="chip ${!filter ? 'on' : ''}" data-f="">Todas</button>
+          ${used.map(c => `<button class="chip ${filter === c.id ? 'on' : ''}" style="--c:${c.color}" data-f="${c.id}">${c.emoji} ${esc(c.name)}</button>`).join('')}</div>` : ''}
         ${shown.length ? [...byDay].map(([d, es]) => `<div class="day"><span>${dayLabel(d)}</span><span class="num">${money(sum(es.map(e => e.amount)), 2)}</span></div>${es.map(itemHtml).join('')}`).join('')
           : `<div class="empty">No hay gastos en ${monthLabel(state.month)}.<br><br><a href="#/cargar">Cargar uno</a></div>`}`;
       view.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filter = b.dataset.f ? +b.dataset.f : null; draw(); });
@@ -622,6 +630,17 @@ const VIEWS = {
 };
 
 /* ---------- boot ---------- */
+/* Chart look: Inter, slate text, hairline grid, rounded bars, round legend markers */
+Object.assign(Chart.defaults, { color: '#64748b', borderColor: '#f1f5f9' });
+Chart.defaults.font.family = '"Inter", system-ui, sans-serif';
+Chart.defaults.font.size = 12;
+Chart.defaults.elements.bar.borderRadius = 4;
+Chart.defaults.plugins.legend.labels.usePointStyle = true;
+Chart.defaults.plugins.legend.labels.pointStyle = 'circle';
+Chart.defaults.plugins.tooltip.backgroundColor = '#0f172a';
+Chart.defaults.plugins.tooltip.padding = 10;
+Chart.defaults.plugins.tooltip.cornerRadius = 8;
+
 async function boot() {
   try { state.me ??= await api('/api/me'); }
   catch { return; }

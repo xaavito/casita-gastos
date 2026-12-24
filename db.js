@@ -69,6 +69,21 @@ const MIGRATIONS = [
    ALTER TABLE expenses ADD COLUMN blue REAL;`,
   `ALTER TABLE expenses ADD COLUMN method TEXT CHECK (method IN ('efectivo', 'debito', 'credito', 'transferencia', 'mercadopago'));
    ALTER TABLE expenses ADD COLUMN installments INTEGER CHECK (installments BETWEEN 1 AND 48);`,
+  /* Default categories move to the Tableau 10 palette; colors someone picked by hand are kept */
+  `UPDATE categories SET color = '#59a14f' WHERE name = 'Súper' AND color = '#2f6fdb';
+   UPDATE categories SET color = '#e15759' WHERE name = 'Comida afuera / delivery' AND color = '#d9534f';
+   UPDATE categories SET color = '#b07aa1' WHERE name = 'Chicos' AND color = '#8e44ad';
+   UPDATE categories SET color = '#9c755f' WHERE name = 'Casa' AND color = '#13a39a';
+   UPDATE categories SET color = '#79706e' WHERE name = 'Transporte' AND color = '#d99a00';
+   UPDATE categories SET color = '#86bcb6' WHERE name = 'Salud' AND color = '#1e8e4e';
+   UPDATE categories SET color = '#ff9da7' WHERE name = 'Salidas' AND color = '#e67e22';
+   UPDATE categories SET color = '#bab0ac' WHERE name = 'Misc' AND color = '#7f8c8d';
+   UPDATE categories SET color = '#f28e2b' WHERE name = 'Luz' AND color = '#d99a00';
+   UPDATE categories SET color = '#4e79a7' WHERE name = 'Gas' AND color = '#2f6fdb';
+   UPDATE categories SET color = '#499894' WHERE name = 'Agua' AND color = '#13a39a';
+   UPDATE categories SET color = '#d37295' WHERE name = 'Impuestos' AND color = '#5d6d7e';
+   UPDATE categories SET color = '#a0cbe8' WHERE name = 'Servicios' AND color = '#16a085';
+   UPDATE categories SET color = '#edc948' WHERE name = 'Auto' AND color = '#c0392b';`,
 ];
 
 export function openDb(path) {
