@@ -98,6 +98,29 @@ const MIGRATIONS = [
    );
    CREATE INDEX list_items_open ON list_items (list, done_at);
    CREATE INDEX list_items_expense ON list_items (expense_id);`,
+  /* Monthly repeating expenses (a template per series) and Web Push: subscriptions plus the server's VAPID keys */
+  `CREATE TABLE recurring (
+     id INTEGER PRIMARY KEY,
+     amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+     category_id INTEGER NOT NULL REFERENCES categories(id),
+     note TEXT NOT NULL DEFAULT '',
+     paid_by TEXT NOT NULL,
+     method TEXT,
+     day INTEGER NOT NULL CHECK (day BETWEEN 1 AND 31),
+     last_month TEXT NOT NULL,
+     active INTEGER NOT NULL DEFAULT 1,
+     created_by TEXT NOT NULL,
+     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+   );
+   ALTER TABLE expenses ADD COLUMN recurring_id INTEGER REFERENCES recurring(id) ON DELETE SET NULL;
+   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+   CREATE TABLE push_subs (
+     endpoint TEXT PRIMARY KEY,
+     email TEXT NOT NULL,
+     p256dh TEXT NOT NULL,
+     auth TEXT NOT NULL,
+     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+   );`,
 ];
 
 export function openDb(path) {

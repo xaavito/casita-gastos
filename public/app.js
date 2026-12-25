@@ -122,6 +122,8 @@ function expenseForm(el, exp, onSaved, preset = null) {
   const v = { date: exp?.date ?? today(), category_id: exp?.category_id ?? preset?.category_id ?? null, paid_by: exp?.paid_by ?? state.me.email,
     method: exp?.method ?? null, installments: exp?.installments ?? null };
   el.innerHTML = `
+    ${exp || preset ? '' : `<label class="pdfdrop" id="f-pdf"><input type="file" accept="application/pdf" hidden>
+      📄 <span><b>¿Es una factura de luz, gas o agua?</b> <span class="small mute">Arrastrá el PDF acá o tocá para elegirlo y se completa solo.</span></span></label>`}
     <div class="amount"><span>$</span><input id="f-amount" inputmode="decimal" autocomplete="off" placeholder="0"
       value="${exp ? esc(String(exp.amount).replace('.', ',')) : ''}" aria-label="Monto"></div>
     ${exp?.blue ? `<div class="small mute" style="margin-top:4px">Dólar blue ese día: ${money(exp.blue)} · US$ ${(exp.amount / exp.blue).toLocaleString('es-AR', { maximumFractionDigits: 0 })}</div>` : ''}
@@ -138,10 +140,13 @@ function expenseForm(el, exp, onSaved, preset = null) {
       <label class="small mute" for="f-cuotas">Cuotas</label>
       <select class="in" id="f-cuotas" style="width:auto">${[1, 2, 3, 4, 5, 6, 9, 10, 12, 18, 24, 36].map(n => `<option value="${n}" ${(v.installments ?? 1) === n ? 'selected' : ''}>${n === 1 ? '1 pago' : `${n} cuotas`}</option>`).join('')}</select>
       <span class="small mute" id="f-per"></span></div>
+    ${exp?.recurring_id ? '<div class="fromlist">🔁 Se repite todos los meses. El monto o el día de los próximos se cambian en Ajustes.</div>' : ''}
     <div class="grid2" style="gap:0 12px">
       <div><label class="f" for="f-date" id="f-date-l">Fecha</label><input class="in" type="date" id="f-date" value="${v.date}"></div>
       <div><label class="f" for="f-note">Detalle (opcional)</label><input class="in" id="f-note" maxlength="300" placeholder="ej. verdulería" value="${esc(exp?.note ?? preset?.note ?? '')}"></div>
     </div>
+    ${exp ? '' : `<label class="repeat" id="f-repeat-l"><input type="checkbox" id="f-repeat"> <span><b>Se repite todos los meses</b>
+      <span class="small mute" id="f-repeat-h">Se carga solo el mismo día de cada mes (alquiler, internet, suscripciones). Se maneja en Ajustes.</span></span></label>`}
     <div style="margin-top:18px; display:grid; gap:8px">
       <button class="btn" id="f-save">${exp ? 'Guardar cambios' : 'Cargar gasto'}</button>
       ${exp ? `<button class="btn danger" id="f-del">🗑️ Eliminar gasto</button>
@@ -181,6 +186,8 @@ function expenseForm(el, exp, onSaved, preset = null) {
   const drawBill = () => {
     const sv = service(), box = el.querySelector('#f-bill');
     el.querySelector('#f-date-l').textContent = sv ? 'Fecha del cargo' : 'Fecha';
+    const rep = el.querySelector('#f-repeat-l');
+    if (rep) { rep.hidden = Boolean(sv); if (sv) el.querySelector('#f-repeat').checked = false; }
     if (!sv) { box.innerHTML = ''; return; }
     const num = (k, label) => `<div><label class="f">${label}</label><input class="in" data-b="${k}" inputmode="decimal" placeholder="—"
       value="${bill[k] === null || bill[k] === undefined ? '' : esc(String(bill[k]).replace('.', ','))}"></div>`;
@@ -199,6 +206,33 @@ function expenseForm(el, exp, onSaved, preset = null) {
   };
   el.querySelectorAll('#f-paid button').forEach(b => b.onclick = () => { v.paid_by = b.dataset.email; paint(); });
   drawCats(); drawBill();
+  /* Bill PDF: the server reads it and the form is filled for review */
+  const pdfBox = el.querySelector('#f-pdf');
+  const readPdf = async file => {
+    if (!file) return;
+    if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) return toast('Tiene que ser un PDF', true);
+    pdfBox.classList.add('busy');
+    try {
+      const r = await fetch('/api/bills/parse', { method: 'POST', headers: { 'content-type': 'application/pdf' }, body: file });
+      const b = await r.json();
+      if (!r.ok) throw new Error(b.error ?? 'No se pudo leer la factura');
+      const c = state.categories.find(x => x.service === b.service && !x.archived);
+      if (!c) throw new Error(`No hay una categoría activa para ${b.service}`);
+      v.category_id = c.id;
+      el.querySelector('#f-amount').value = String(b.total).replace('.', ',');
+      Object.assign(bill, { desde: b.desde, hasta: b.hasta, venc: b.venc, consumo: b.consumo, fijo: b.fijo, variable: b.variable, tarifa: b.tarifa ?? '' });
+      paint(); drawBill();
+      toast(b.duplicate ? `Ojo: esta factura de ${c.name.toLowerCase()} ya está cargada` : `Factura de ${c.name.toLowerCase()} leída: revisá y cargá`, b.duplicate);
+    } catch (e) { toast(e.message, true); }
+    finally { pdfBox.classList.remove('busy'); }
+  };
+  if (pdfBox) {
+    pdfBox.querySelector('input').onchange = e => readPdf(e.target.files[0]);
+    const form = el.closest('.card') ?? el;
+    form.addEventListener('dragover', e => { e.preventDefault(); pdfBox.classList.add('over'); });
+    form.addEventListener('dragleave', e => { if (!form.contains(e.relatedTarget)) pdfBox.classList.remove('over'); });
+    form.addEventListener('drop', e => { e.preventDefault(); pdfBox.classList.remove('over'); readPdf(e.dataTransfer.files[0]); });
+  }
   const save = el.querySelector('#f-save');
   save.onclick = async () => {
     const amount = parseAmount(el.querySelector('#f-amount').value);
@@ -207,7 +241,7 @@ function expenseForm(el, exp, onSaved, preset = null) {
     save.disabled = true;
     try {
       const body = { ...v, amount, date: el.querySelector('#f-date').value, note: el.querySelector('#f-note').value.trim(),
-        installments: v.method === 'credito' ? +el.querySelector('#f-cuotas').value : null, ...(preset?.items ? { items: preset.items } : {}) };
+        installments: v.method === 'credito' ? +el.querySelector('#f-cuotas').value : null, ...(preset?.items ? { items: preset.items } : {}), repeat: Boolean(el.querySelector('#f-repeat')?.checked) };
       if (service()) {
         readBill();
         if (!bill.desde || !bill.hasta) { save.disabled = false; return toast('Poné el período de la factura', true); }
@@ -216,7 +250,7 @@ function expenseForm(el, exp, onSaved, preset = null) {
           ...Object.fromEntries(['consumo', 'fijo', 'variable', 'iva', 'municipal', 'provincial', 'otros_imp'].map(k => [k, n(k)])) };
       }
       const saved = await api(exp ? `/api/expenses/${exp.id}` : '/api/expenses', { method: exp ? 'PUT' : 'POST', body });
-      toast(exp ? 'Guardado' : `Cargado: ${money(saved.amount, 2)} en ${cat(saved.category_id).name}`);
+      toast(exp ? 'Guardado' : `Cargado: ${money(saved.amount, 2)} en ${cat(saved.category_id).name}${saved.recurring_id ? ' · se repite cada mes' : ''}`);
       onSaved?.(saved);
     } catch (e) { toast(e.message, true); }
     finally { save.disabled = false; }
@@ -258,7 +292,7 @@ function itemHtml(e) {
   return `<button class="item" data-id="${e.id}">
     <span class="emo" style="background:${c.color}1f">${c.emoji}</span>
     <span class="grow"><div class="t">${esc(e.note || c.name)}</div>
-      <div class="s">${e.items ? '🛒 ' : ''}${esc(c.name)}${e.details ? ` · ${shortDate(e.details.desde)} → ${shortDate(e.details.hasta)}` : ''} · pagó ${esc(userName(e.paid_by))}${e.method ? ` · ${METHODS[e.method][0]} ${esc(methodLabel(e))}` : ''}</div></span>
+      <div class="s">${e.items ? '🛒 ' : ''}${e.recurring_id ? '🔁 ' : ''}${esc(c.name)}${e.details ? ` · ${shortDate(e.details.desde)} → ${shortDate(e.details.hasta)}` : ''} · pagó ${esc(userName(e.paid_by))}${e.method ? ` · ${METHODS[e.method][0]} ${esc(methodLabel(e))}` : ''}</div></span>
     <span class="num amt"><b>${money(e.amount, 2)}</b>${e.blue ? `<small>US$ ${(e.amount / e.blue).toLocaleString('es-AR', { maximumFractionDigits: 0 })} · blue ${money(e.blue)}</small>` : ''}</span></button>`;
 }
 
@@ -278,6 +312,85 @@ function editItem(item, after) {
       try { await api(`/api/items/${item.id}`, { method: 'DELETE' }); close(); after(); }
       catch (e) { toast(e.message, true); }
     });
+  });
+}
+
+/* ---------- repeating expenses (Ajustes) ---------- */
+async function drawRecurring(box) {
+  const list = await api('/api/recurring');
+  box.innerHTML = list.length ? list.map(r => { const c = cat(r.category_id); return `<button class="item" data-rec="${r.id}" style="${r.active ? '' : 'opacity:.55'}">
+      <span class="emo" style="background:${c.color}1f">${c.emoji}</span>
+      <span class="grow"><div class="t">${esc(r.note || c.name)}</div><div class="s">Día ${r.day} de cada mes · pagó ${esc(userName(r.paid_by))}${r.active ? '' : ' · en pausa'}</div></span>
+      <span class="num amt"><b>${money(r.amount, 2)}</b></span></button>`; }).join('')
+    : '<div class="small mute">Ninguno. Al cargar un gasto, tildá "Se repite todos los meses".</div>';
+  box.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => editRecurring(list.find(r => r.id === +b.dataset.rec), () => drawRecurring(box)));
+}
+
+function editRecurring(r, after) {
+  openSheet((el, close) => {
+    const c = cat(r.category_id);
+    el.innerHTML = `<div class="row" style="margin-bottom:10px"><h2 class="grow">${c.emoji} ${esc(r.note || c.name)}</h2><button class="link" id="x">Cerrar</button></div>
+      <div class="small mute">Los cambios valen desde el próximo mes; los gastos ya cargados no cambian.</div>
+      <div class="grid2" style="gap:0 12px">
+        <div><label class="f">Monto</label><input class="in" id="r-amount" inputmode="decimal" value="${esc(String(r.amount).replace('.', ','))}"></div>
+        <div><label class="f">Día del mes</label><input class="in" id="r-day" type="number" min="1" max="31" value="${r.day}"></div></div>
+      <label class="f">Detalle</label><input class="in" id="r-note" maxlength="300" value="${esc(r.note)}">
+      <label class="repeat"><input type="checkbox" id="r-active" ${r.active ? 'checked' : ''}> <span><b>Activo</b> <span class="small mute">destildalo para pausarlo</span></span></label>
+      <div style="margin-top:18px;display:grid;gap:8px"><button class="btn" id="r-save">Guardar</button>
+        <button class="btn danger" id="r-del">Dejar de repetir</button>
+        <div id="r-confirm" class="confirm" hidden><p>Deja de cargarse desde el mes que viene. Los gastos ya cargados quedan.</p>
+          <div class="grid2" style="gap:8px"><button class="btn ghost" id="r-no">Cancelar</button><button class="btn red" id="r-yes">Dejar de repetir</button></div></div></div>`;
+    el.querySelector('#x').onclick = close;
+    el.querySelector('#r-save').onclick = async () => {
+      try {
+        await api(`/api/recurring/${r.id}`, { method: 'PUT', body: { ...r, amount: parseAmount(el.querySelector('#r-amount').value), day: +el.querySelector('#r-day').value,
+          note: el.querySelector('#r-note').value.trim(), active: el.querySelector('#r-active').checked } });
+        toast('Guardado'); close(); after();
+      } catch (e) { toast(e.message, true); }
+    };
+    const ask = on => { el.querySelector('#r-confirm').hidden = !on; el.querySelector('#r-del').hidden = on; };
+    el.querySelector('#r-del').onclick = () => ask(true);
+    el.querySelector('#r-no').onclick = () => ask(false);
+    el.querySelector('#r-yes').onclick = async () => {
+      try { await api(`/api/recurring/${r.id}`, { method: 'DELETE' }); toast('Ya no se repite'); close(); after(); }
+      catch (e) { toast(e.message, true); }
+    };
+  });
+}
+
+/* ---------- push notifications (Ajustes) ---------- */
+const pushKey = k => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+async function drawPush(box) {
+  const hours = (await api('/api/push/key')).hours;
+  const supported = 'serviceWorker' in navigator && 'PushManager' in window && window.isSecureContext;
+  const reg = supported ? await navigator.serviceWorker.getRegistration() : null;
+  const sub = reg ? await reg.pushManager.getSubscription() : null;
+  const ios = /iphone|ipad/i.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches;
+  const why = !window.isSecureContext ? 'Los avisos necesitan la dirección con https; en casa.lan no se pueden activar.'
+    : ios && !standalone ? 'En iPhone primero hay que agregar la app a la pantalla de inicio (Compartir → Agregar a inicio) y abrirla desde ahí.'
+    : !supported ? 'Este navegador no soporta avisos.' : Notification.permission === 'denied' ? 'Los avisos están bloqueados para esta app en la configuración del celular.' : '';
+  box.innerHTML = `<h2>Avisos de las listas</h2>
+    <div class="small mute">${hours.length ? `A las ${hours.map(h => `${h} h`).join(', ').replace(/, ([^,]*)$/, ' y $1')}, si quedan cosas para comprar o para hacer, les llega un aviso a los dos.`
+      : 'Los avisos programados están apagados en el server.'}</div>
+    ${why ? `<div class="fromlist" style="margin-top:12px">${why}</div>` : `<div class="grid2" style="gap:8px;margin:14px 0 0">
+      ${sub ? '<button class="btn ghost" id="p-off">Desactivar en este celu</button><button class="btn" id="p-test">Mandarme uno de prueba</button>'
+        : '<button class="btn" id="p-on">Activar avisos en este celu</button>'}</div>`}`;
+  box.querySelector('#p-on')?.addEventListener('click', async () => {
+    try {
+      if (await Notification.requestPermission() !== 'granted') return toast('Sin permiso no se pueden mandar avisos', true);
+      const r = await navigator.serviceWorker.ready;
+      const s = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKey((await api('/api/push/key')).publicKey) });
+      await api('/api/push/subscribe', { method: 'POST', body: s.toJSON() });
+      toast('Avisos activados'); drawPush(box);
+    } catch (e) { toast(e.message, true); }
+  });
+  box.querySelector('#p-off')?.addEventListener('click', async () => {
+    await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(() => {});
+    await sub.unsubscribe(); toast('Avisos desactivados'); drawPush(box);
+  });
+  box.querySelector('#p-test')?.addEventListener('click', async () => {
+    try { const { sent } = await api('/api/push/test', { method: 'POST' }); toast(sent ? 'Enviado, tiene que llegar en unos segundos' : 'No hay celulares activados'); }
+    catch (e) { toast(e.message, true); }
   });
 }
 
@@ -716,6 +829,8 @@ const VIEWS = {
         <div class="card row">${state.me.picture ? `<img src="${esc(state.me.picture)}" width="40" height="40" style="border-radius:50%" alt="" referrerpolicy="no-referrer">` : '<span style="font-size:30px">🙂</span>'}
           <div class="grow"><b>${esc(state.me.name)}</b><div class="small mute">${esc(state.me.email)}</div></div>
           <button class="link" id="logout">Salir</button></div>
+        <div class="card" id="push"></div>
+        <div class="card"><h2>Gastos que se repiten</h2><div id="recurring"><div class="small mute">Cargando…</div></div></div>
         <div class="card"><div class="row" style="margin-bottom:6px"><h2 class="grow" style="margin:0">Categorías</h2>
           <button class="link" id="newcat">+ Nueva</button></div>
           ${categoryItems()}</div>
@@ -723,6 +838,8 @@ const VIEWS = {
       view.querySelector('#logout').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); state.me = null; location.hash = ''; renderLogin(); };
       view.querySelector('#newcat').onclick = () => editCategory(null, draw);
       view.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => editCategory(state.categories.find(c => c.id === +b.dataset.cat), draw));
+      drawRecurring(view.querySelector('#recurring'));
+      drawPush(view.querySelector('#push'));
     };
     draw();
   },

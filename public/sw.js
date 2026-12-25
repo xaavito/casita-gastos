@@ -1,5 +1,5 @@
 /* API always from the network; the shell is network-first with the cache as offline fallback */
-const CACHE = 'casa-v8';
+const CACHE = 'casa-v9';
 const SHELL = ['/', '/index.html', '/app.js', '/lib.js', '/styles.css', '/servicios.html', '/vendor/chart.umd.min.js', '/vendor/fonts/inter-latin-wght.woff2',
   '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png'];
 
@@ -20,4 +20,19 @@ self.addEventListener('fetch', e => {
       .then(r => { if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); } return r; })
       .catch(() => caches.match(e.request).then(r => r ?? caches.match('/index.html'))),
   );
+});
+
+self.addEventListener('push', e => {
+  const m = e.data?.json() ?? { title: 'Casa', body: '' };
+  e.waitUntil(self.registration.showNotification(m.title, { body: m.body, tag: m.tag, renotify: true, icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png', data: { url: m.url ?? '/' } }));
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = e.notification.data?.url ?? '/';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const open = list.find(c => new URL(c.url).origin === location.origin);
+    return open ? open.navigate(url).then(c => c?.focus()) : self.clients.openWindow(url);
+  }));
 });

@@ -71,6 +71,17 @@ home network ──HTTP──> nginx casa.lan :80 (LAN allow list) ──┘
   /api/items/billed`); both set `billed`. Deleting the expense sends its items back to "to bill", and an item in
   an expense cannot be unchecked. `GET /api/items` returns open items, the ones to bill and the last 14 days of
   done ones; the Listas screen polls it every 10 s so both phones stay in step.
+- `recurring`: one template per repeating series (amount, category, note, payer, method, `day`, `last_month`,
+  `active`). `POST /api/expenses` with `repeat: true` creates it from the expense (not for service categories);
+  `runRecurring` (startup and hourly) adds every month whose day has come, as expenses with `recurring_id`.
+  Editing the template changes the coming months only; deleting it keeps the expenses.
+- Push (`push.js`): Web Push with VAPID and aes128gcm written on `node:crypto`. The VAPID key pair is created once
+  in `settings`; phones subscribe from Ajustes into `push_subs` (dropped on 404/410). At `PUSH_HOURS` (default
+  10,13,18, server local time; empty turns it off) `listsDigest` goes to every subscription if something is
+  pending. Needs a secure context, so it works on the https hostname, not on casa.lan.
+- Bill PDFs: `POST /api/bills/parse` (body `application/pdf`, up to 15 MB) pipes the file to
+  `scripts/parse_bill.py` (pypdf; the deploy installs `python3-pypdf`), which returns the form fields; the
+  response flags a bill already loaded (same number, or same service and period).
 - `public/servicios.html` computes its KPIs and insight texts from `/api/services` on every load; rows typed by hand
   may lack fields, so comparisons only use the bills that have them.
 

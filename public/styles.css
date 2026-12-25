@@ -167,3 +167,11 @@ iframe.services { width: 100%; border: 0; height: calc(100vh - 150px); display: 
 .donebox { margin-top: 18px }
 .donebox summary { cursor: pointer; color: var(--mute); font-size: 13px; font-weight: 600; margin: 0 4px 10px }
 .fromlist { margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: var(--accent-50); color: var(--accent); font-size: 13.5px }
+.repeat { display: flex; gap: 10px; align-items: flex-start; margin-top: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer }
+.repeat input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); flex: none }
+.repeat > span { display: grid; gap: 2px }
+.pdfdrop { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; padding: 12px 14px; border: 1.5px dashed #cbd5e1; border-radius: 12px;
+  cursor: pointer; font-size: 20px; color: var(--ink2); transition: border-color .15s, background .15s }
+.pdfdrop > span { display: grid; gap: 1px; font-size: 14px }
+.pdfdrop:hover, .pdfdrop.over { border-color: var(--accent); background: var(--accent-50) }
+.pdfdrop.busy { opacity: .6; pointer-events: none }

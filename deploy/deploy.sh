@@ -38,6 +38,8 @@ if [ -n "$RAW" ]; then
   sudo -u casa env NODE_ENV=production DB_PATH=/var/lib/casa/casa.db node /opt/casa/scripts/import-bills.js "$RAW" --paid-by "$BILLS_PAID_BY"
   sudo rm -f "$RAW"
 fi
+# bill PDFs are read by scripts/parse_bill.py
+python3 -c 'import pypdf' 2>/dev/null || sudo apt-get install -y -qq python3-pypdf >/dev/null
 sudo install -m 0644 /opt/casa/deploy/casa.service /etc/systemd/system/casa.service
 sudo install -m 0644 /opt/casa/deploy/nginx-casa.conf /etc/nginx/sites-available/casa
 sudo ln -sf /etc/nginx/sites-available/casa /etc/nginx/sites-enabled/casa

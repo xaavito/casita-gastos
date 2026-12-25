@@ -1,9 +1,11 @@
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { extname, join, normalize, resolve } from 'node:path';
 import { openDb } from './db.js';
 import { blueFor, createFx } from './fx.js';
+import { createPush, listsDigest, msUntilNext } from './push.js';
 
 const ROOT = resolve(import.meta.dirname);
 const PUBLIC = join(ROOT, 'public');
@@ -23,6 +25,9 @@ const config = {
   secureCookie: process.env.COOKIE_SECURE === '1',
   /* Fetch the blue dollar rate from public APIs; off in tests */
   fx: process.env.FX !== '0',
+  /* local hours for the lists reminder; PUSH_HOURS= (empty) turns it off */
+  billParser: ['python3', join(ROOT, 'scripts', 'parse_bill.py')],
+  pushHours: (process.env.PUSH_HOURS ?? '10,13,18').split(',').filter(Boolean).map(Number),
 };
 const SESSION_DAYS = 90;
 
@@ -31,6 +36,15 @@ export function createApp(cfg = config) {
   const fx = cfg.fx ? createFx(db) : null;
   if (fx) { fx.refreshSoon(); setInterval(() => fx.refreshSoon(), 6 * 3600_000).unref(); }
   const allowed = new Map(cfg.users.map(u => [u.email, u]));
+  const push = createPush(db, { fetchImpl: cfg.pushFetch });
+  const remind = () => { const m = listsDigest(db); return m ? push.toAll(m) : Promise.resolve([]); };
+  let reminder = null;
+  const scheduleReminder = () => {
+    if (!cfg.pushHours?.length) return;
+    reminder = setTimeout(() => { remind().finally(scheduleReminder); }, msUntilNext(cfg.pushHours));
+    reminder.unref();
+  };
+  scheduleReminder();
   const upsertUser = db.prepare(`INSERT INTO users (email, name, picture, last_login) VALUES (?, ?, ?, datetime('now'))
     ON CONFLICT(email) DO UPDATE SET name = excluded.name, picture = coalesce(excluded.picture, picture), last_login = excluded.last_login`);
   for (const u of cfg.users) db.prepare('INSERT OR IGNORE INTO users (email, name) VALUES (?, ?)').run(u.email, u.name);
@@ -46,6 +60,30 @@ export function createApp(cfg = config) {
     let raw = '';
     for await (const chunk of req) { raw += chunk; if (raw.length > 1e6) throw fail(413, 'Body too large'); }
     try { return JSON.parse(raw || '{}'); } catch { throw fail(400, 'Invalid JSON'); }
+  }
+
+  async function readPdf(req) {
+    if (!/^application\/pdf/.test(req.headers['content-type'] ?? '')) throw fail(415, 'Mandá un PDF');
+    const chunks = []; let size = 0;
+    for await (const c of req) { size += c.length; if (size > 15e6) throw fail(413, 'El PDF pesa demasiado (máximo 15 MB)'); chunks.push(c); }
+    return Buffer.concat(chunks);
+  }
+
+  /* scripts/parse_bill.py: PDF on stdin, form fields as JSON on stdout */
+  function parseBillPdf(pdf) {
+    return new Promise((ok, ko) => {
+      const [cmd, ...args] = cfg.billParser ?? config.billParser;
+      const p = spawn(cmd, args, { timeout: 30000 });
+      let out = '';
+      p.stdout.on('data', c => { out += c; });
+      p.on('error', () => ko(fail(500, 'No se pudo leer la factura en el server')));
+      p.on('close', code => {
+        let r; try { r = JSON.parse(out); } catch { return ko(fail(500, 'No se pudo leer la factura en el server')); }
+        return code === 0 ? ok(r) : ko(fail(422, r.error ?? 'No se pudo leer la factura'));
+      });
+      p.stdin.on('error', () => {});
+      p.stdin.end(pdf);
+    });
   }
 
   /* Cloudflare always adds cf-connecting-ip, so its absence plus a private peer means the request came from the LAN */
@@ -149,6 +187,41 @@ export function createApp(cfg = config) {
     db.prepare('INSERT INTO bills (service, number, issued, total_cents, data) VALUES (?, ?, ?, ?, ?)')
       .run(e.service, number, e.date, e.amount_cents, JSON.stringify(row));
   }
+  const localToday = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const nextMonth = m => { const [y, mo] = m.split('-').map(Number); return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`; };
+  const dayIn = (m, day) => `${m}-${String(Math.min(day, new Date(+m.slice(0, 4), +m.slice(5), 0).getDate())).padStart(2, '0')}`;
+  /* Adds the expenses of every active series whose day has come, catching up on missed months */
+  function runRecurring(today = localToday()) {
+    let made = 0;
+    for (const r of db.prepare('SELECT * FROM recurring WHERE active = 1').all()) {
+      for (let m = nextMonth(r.last_month); dayIn(m, r.day) <= today; m = nextMonth(m)) {
+        const date = dayIn(m, r.day);
+        inTx(() => {
+          db.prepare(`INSERT INTO expenses (date, amount_cents, category_id, note, paid_by, blue, method, created_by, recurring_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(date, r.amount_cents, r.category_id, r.note, r.paid_by, blueFor(db, date), r.method, r.created_by, r.id);
+          db.prepare('UPDATE recurring SET last_month = ? WHERE id = ?').run(m, r.id);
+        });
+        made++;
+      }
+    }
+    return made;
+  }
+  const RECURRING_SELECT = `SELECT r.id, r.amount_cents / 100.0 AS amount, r.category_id, r.note, r.paid_by, r.method, r.day, r.last_month, r.active,
+    r.created_by FROM recurring r`;
+  function recurringInput(b) {
+    const amount = Math.round(Number(b.amount) * 100);
+    if (!Number.isFinite(amount) || amount <= 0) throw fail(400, 'Monto inválido');
+    const day = Number(b.day);
+    if (!Number.isInteger(day) || day < 1 || day > 31) throw fail(400, 'Día inválido');
+    const c = db.prepare('SELECT service FROM categories WHERE id = ?').get(b.category_id);
+    if (!c) throw fail(400, 'Categoría inválida');
+    if (c.service) throw fail(400, 'Luz, gas y agua no se repiten: cada factura trae sus datos');
+    const paidBy = String(b.paid_by ?? '').toLowerCase();
+    if (!allowed.has(paidBy)) throw fail(400, 'Quién pagó: usuario inválido');
+    if (b.method && !METHODS.has(b.method)) throw fail(400, 'Medio de pago inválido');
+    return [amount, b.category_id, String(b.note ?? '').slice(0, 300), paidBy, b.method || null, day, b.active === false ? 0 : 1];
+  }
+
   const inTx = fn => { db.exec('BEGIN'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
   const expenseOut = row => row && { ...row, details: row.details ? JSON.parse(row.details) : null };
 
@@ -160,7 +233,7 @@ export function createApp(cfg = config) {
   }
 
   const EXPENSE_SELECT = `SELECT e.id, e.date, e.amount_cents / 100.0 AS amount, e.category_id, e.note, e.paid_by,
-    e.created_by, e.created_at, e.updated_at, e.details, e.blue, e.method, e.installments,
+    e.created_by, e.created_at, e.updated_at, e.details, e.blue, e.method, e.installments, e.recurring_id,
     (SELECT group_concat(l.text, ', ') FROM list_items l WHERE l.expense_id = e.id) AS items FROM expenses e`;
 
   const LISTS = new Set(['compras', 'tareas']);
@@ -257,6 +330,13 @@ export function createApp(cfg = config) {
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...vals, user.email);
         syncBill(lastInsertRowid);
         if (items) billItems(items, lastInsertRowid);
+        if (b.repeat === true) {
+          const [date, amount, categoryId, note, paidBy, details, , method] = vals;
+          if (details) throw fail(400, 'Luz, gas y agua no se repiten: cada factura trae sus datos');
+          const { lastInsertRowid: rid } = db.prepare(`INSERT INTO recurring (amount_cents, category_id, note, paid_by, method, day, last_month, created_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(amount, categoryId, note, paidBy, method, +date.slice(8), date.slice(0, 7), user.email);
+          db.prepare('UPDATE expenses SET recurring_id = ? WHERE id = ?').run(rid, lastInsertRowid);
+        }
         return lastInsertRowid;
       });
       return expenseOut(db.prepare(`${EXPENSE_SELECT} WHERE e.id = ?`).get(id));
@@ -280,6 +360,45 @@ export function createApp(cfg = config) {
         db.prepare('DELETE FROM bills WHERE number = ?').run(`manual-${id}`);
       });
       return { ok: true };
+    },
+
+    /* Reads a bill PDF and says whether it was already loaded (same number, or same service and period) */
+    'POST /api/bills/parse': async req => {
+      const bill = await parseBillPdf(await readPdf(req));
+      const loaded = db.prepare(`SELECT 1 FROM bills WHERE service = ? AND number = ? UNION ALL
+        SELECT 1 FROM expenses e JOIN categories c ON c.id = e.category_id
+        WHERE c.service = ? AND json_extract(e.details, '$.desde') = ? AND json_extract(e.details, '$.hasta') = ? LIMIT 1`)
+        .get(bill.service, String(bill.number ?? ''), bill.service, bill.desde ?? '', bill.hasta ?? '');
+      return { ...bill, duplicate: Boolean(loaded) };
+    },
+
+    'GET /api/recurring': () => db.prepare(`${RECURRING_SELECT} ORDER BY r.active DESC, r.day`).all(),
+
+    /* Changes apply from the next month on; expenses already made keep their values */
+    'PUT /api/recurring/:id': async (req, res, user, id) => {
+      const vals = recurringInput(await readJson(req));
+      if (!db.prepare('UPDATE recurring SET amount_cents = ?, category_id = ?, note = ?, paid_by = ?, method = ?, day = ?, active = ? WHERE id = ?').run(...vals, id).changes) throw fail(404, 'No existe');
+      return db.prepare(`${RECURRING_SELECT} WHERE r.id = ?`).get(id);
+    },
+
+    'DELETE /api/recurring/:id': (req, res, user, id) => {
+      if (!db.prepare('DELETE FROM recurring WHERE id = ?').run(id).changes) throw fail(404, 'No existe');
+      return { ok: true };
+    },
+
+    'GET /api/push/key': (req, res, user) => ({ publicKey: push.publicKey,
+      devices: db.prepare('SELECT count(*) n FROM push_subs WHERE email = ?').get(user.email).n, hours: cfg.pushHours ?? [] }),
+
+    'POST /api/push/subscribe': async (req, res, user) => {
+      if (!push.subscribe(user.email, await readJson(req))) throw fail(400, 'Suscripción inválida');
+      return { ok: true };
+    },
+
+    'POST /api/push/unsubscribe': async req => { push.unsubscribe((await readJson(req)).endpoint); return { ok: true }; },
+
+    'POST /api/push/test': async (req, res, user) => {
+      const statuses = await push.toUser(user.email, listsDigest(db) ?? { title: 'Casa', body: 'Los avisos andan. No hay nada pendiente en las listas.', url: '/#/listas', tag: 'listas' });
+      return { sent: statuses.length };
     },
 
     /* Open items, plus bought ones still to bill, plus what was done in the last two weeks */
@@ -386,7 +505,9 @@ export function createApp(cfg = config) {
       if (!res.headersSent) json(res, e.status ?? 500, { error: e.status ? e.message : 'Error interno' });
     }
   });
-  return { server, db };
+  runRecurring();
+  setInterval(() => { try { runRecurring(); } catch (e) { console.error(e); } }, 3600_000).unref();
+  return { server, db, runRecurring, remind, stop: () => clearTimeout(reminder) };
 }
 
 if (import.meta.main) {

@@ -2,12 +2,19 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../server.js';
 import { parseAmount } from '../public/lib.js';
+import { createECDH, createDecipheriv, hkdfSync, randomBytes, verify, createPublicKey } from 'node:crypto';
+import { msUntilNext } from '../push.js';
 
 const USERS = [{ email: 'a@test.com', name: 'Ana' }, { email: 'b@test.com', name: 'Beto' }];
-let base, server, db;
+let base, server, db, app;
+const pushed = [];
 
 before(async () => {
-  const app = createApp({ dbPath: ':memory:', googleClientId: 'cid', users: USERS, devLogin: false, lanNoLogin: true, secureCookie: true, fx: false });
+  app = createApp({ dbPath: ':memory:', googleClientId: 'cid', users: USERS, devLogin: false, lanNoLogin: true, secureCookie: true, fx: false,
+    billParser: ['node', '-e', `let b=[];process.stdin.on('data',c=>b.push(c)).on('end',()=>{const t=Buffer.concat(b).toString();
+      if(!t.includes('Edenor')){console.log(JSON.stringify({error:'No parece una factura'}));process.exit(2)}
+      console.log(JSON.stringify({service:'luz',number:'X1',total:45000,emision:'2027-02-01',desde:'2027-01-01',hasta:'2027-01-31',consumo:300,fijo:5000,variable:30000,tarifa:'R2'}))})`],
+    pushHours: [], pushFetch: async (url, init) => { pushed.push({ url, init }); return new Response(null, { status: url.includes('gone') ? 410 : 201 }); } });
   ({ server, db } = app);
   await new Promise(ok => server.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -191,4 +198,106 @@ test('several bought items become one expense, and go back to pending if it is d
 
   assert.equal((await call('/api/items/billed', { method: 'POST', cookie, body: { ids: [ids[2]] } })).status, 200);
   assert.equal(db.prepare('SELECT billed FROM list_items WHERE id = ?').get(ids[2]).billed, 1);
+});
+
+test('a repeating expense adds itself every month, catching up and clamping to the month end', async () => {
+  const { cookie } = await login();
+  const cats = await (await call('/api/categories', { cookie })).json();
+  const casa = cats.find(c => !c.service), luz = cats.find(c => c.service === 'luz');
+  const body = { date: '2027-01-31', amount: 12000, category_id: casa.id, paid_by: 'a@test.com', note: 'internet', method: 'debito', repeat: true };
+  assert.equal((await call('/api/expenses', { method: 'POST', cookie, body: { ...body, category_id: luz.id,
+    details: { desde: '2027-01-01', hasta: '2027-01-31' } } })).status, 400);
+  const first = await (await call('/api/expenses', { method: 'POST', cookie, body })).json();
+  assert.ok(first.recurring_id);
+
+  assert.equal(app.runRecurring('2027-02-27'), 0);
+  assert.equal(app.runRecurring('2027-04-29'), 2); /* Feb on the 28th, Mar on the 31st; Apr waits for the 30th */
+  const dates = () => db.prepare('SELECT date FROM expenses WHERE recurring_id = ? ORDER BY date').all(first.recurring_id).map(r => r.date);
+  assert.deepEqual(dates(), ['2027-01-31', '2027-02-28', '2027-03-31']);
+  assert.equal(app.runRecurring('2027-04-29'), 0);
+
+  const [r] = (await (await call('/api/recurring', { cookie })).json()).filter(x => x.id === first.recurring_id);
+  assert.equal(r.amount, 12000);
+  await call(`/api/recurring/${r.id}`, { method: 'PUT', cookie, body: { ...r, amount: 13500, active: true } });
+  app.runRecurring('2027-05-01');
+  assert.equal(db.prepare('SELECT amount_cents FROM expenses WHERE recurring_id = ? AND date = ?').get(r.id, '2027-04-30').amount_cents, 1350000);
+
+  await call(`/api/recurring/${r.id}`, { method: 'PUT', cookie, body: { ...r, amount: 13500, active: false } });
+  assert.equal(app.runRecurring('2027-09-01'), 0);
+  await call(`/api/recurring/${r.id}`, { method: 'DELETE', cookie });
+  assert.equal(dates().length, 0, 'expenses stay but lose the link');
+  assert.equal(db.prepare("SELECT count(*) n FROM expenses WHERE note = 'internet'").get().n, 4);
+});
+
+/* Plays the phone: decrypts the payload with its own keys */
+function decrypt(body, ua, auth) {
+  const salt = body.subarray(0, 16), idlen = body[20], asPublic = body.subarray(21, 21 + idlen), data = body.subarray(21 + idlen);
+  const ikm = Buffer.from(hkdfSync('sha256', ua.computeSecret(asPublic), auth, Buffer.concat([Buffer.from('WebPush: info\0'), ua.getPublicKey(), asPublic]), 32));
+  const cek = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16));
+  const nonce = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12));
+  const d = createDecipheriv('aes-128-gcm', cek, nonce);
+  d.setAuthTag(data.subarray(-16));
+  const plain = Buffer.concat([d.update(data.subarray(0, -16)), d.final()]);
+  assert.equal(plain.at(-1), 2);
+  return JSON.parse(plain.subarray(0, -1));
+}
+
+test('push: the lists reminder reaches every phone, encrypted and signed, and dead subscriptions are dropped', async () => {
+  const ana = (await login('a@test.com')).cookie, beto = (await login('b@test.com')).cookie;
+  const ua = createECDH('prime256v1'); ua.generateKeys();
+  const auth = randomBytes(16);
+  const { publicKey } = await (await call('/api/push/key', { cookie: ana })).json();
+  const sub = endpoint => ({ endpoint, keys: { p256dh: ua.getPublicKey().toString('base64url'), auth: auth.toString('base64url') } });
+  assert.equal((await call('/api/push/subscribe', { method: 'POST', cookie: ana, body: { endpoint: 'http://x', keys: {} } })).status, 400);
+  await call('/api/push/subscribe', { method: 'POST', cookie: ana, body: sub('https://push.example/ana') });
+  await call('/api/push/subscribe', { method: 'POST', cookie: beto, body: sub('https://push.example/gone') });
+  db.exec("DELETE FROM list_items");
+  await call('/api/items', { method: 'POST', cookie: ana, body: { list: 'compras', text: 'leche' } });
+  await call('/api/items', { method: 'POST', cookie: beto, body: { list: 'tareas', text: 'foco' } });
+
+  pushed.length = 0;
+  await app.remind();
+  assert.equal(pushed.length, 2);
+  const req = pushed.find(p => p.url.endsWith('/ana'));
+  assert.equal(req.init.headers['content-encoding'], 'aes128gcm');
+  const msg = decrypt(Buffer.from(req.init.body), ua, auth);
+  assert.match(msg.body, /🛒 1 para comprar: leche/);
+  assert.match(msg.body, /✅ 1 para hacer: foco/);
+
+  const [, jwt, k] = /^vapid t=([^,]+), k=(.+)$/.exec(req.init.headers.authorization);
+  assert.equal(k, publicKey);
+  const [h, p, sig] = jwt.split('.');
+  assert.equal(JSON.parse(Buffer.from(p, 'base64url')).aud, 'https://push.example');
+  const key = Buffer.from(publicKey, 'base64url');
+  const pub = createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: key.subarray(1, 33).toString('base64url'), y: key.subarray(33).toString('base64url') }, format: 'jwk' });
+  assert.ok(verify('sha256', Buffer.from(`${h}.${p}`), { key: pub, dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url')));
+
+  assert.equal(db.prepare("SELECT count(*) n FROM push_subs WHERE endpoint LIKE '%gone'").get().n, 0);
+  db.exec("UPDATE list_items SET done_at = datetime('now')");
+  pushed.length = 0;
+  await app.remind();
+  assert.equal(pushed.length, 0, 'nothing pending, no notification');
+});
+
+test('reminder hours: next of 10, 13 and 18 local', () => {
+  const at = (h, m) => { const d = new Date(2027, 0, 5, h, m); return d; };
+  assert.equal(msUntilNext([10, 13, 18], at(9, 30)), 30 * 60000);
+  assert.equal(msUntilNext([10, 13, 18], at(13, 0)), 5 * 3600000);
+  assert.equal(msUntilNext([10, 13, 18], at(19, 0)), 15 * 3600000);
+});
+
+test('a bill PDF is read on the server and flagged when that period is already loaded', async () => {
+  const { cookie } = await login();
+  const pdf = body => fetch(base + '/api/bills/parse', { method: 'POST', headers: { cookie, 'content-type': 'application/pdf' }, body });
+  assert.equal((await call('/api/bills/parse', { method: 'POST', cookie, body: {} })).status, 415);
+  const bad = await pdf('%PDF otra cosa');
+  assert.equal(bad.status, 422);
+  assert.match((await bad.json()).error, /No parece/);
+  const first = await (await pdf('%PDF Edenor')).json();
+  assert.equal(first.service, 'luz');
+  assert.equal(first.duplicate, false);
+  const luz = (await (await call('/api/categories', { cookie })).json()).find(c => c.service === 'luz');
+  await call('/api/expenses', { method: 'POST', cookie, body: { date: '2027-02-05', amount: first.total, category_id: luz.id, paid_by: 'a@test.com',
+    details: { desde: first.desde, hasta: first.hasta } } });
+  assert.equal((await (await pdf('%PDF Edenor')).json()).duplicate, true);
 });
