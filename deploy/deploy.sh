@@ -38,8 +38,9 @@ if [ -n "$RAW" ]; then
   sudo -u casa env NODE_ENV=production DB_PATH=/var/lib/casa/casa.db node /opt/casa/scripts/import-bills.js "$RAW" --paid-by "$BILLS_PAID_BY"
   sudo rm -f "$RAW"
 fi
-# bill PDFs are read by scripts/parse_bill.py
-python3 -c 'import pypdf' 2>/dev/null || sudo apt-get install -y -qq python3-pypdf >/dev/null
+# bill PDFs are read by scripts/parse_bill.py, with the pypdf version its patterns were checked against
+[ -x /opt/casa-py/bin/python ] || sudo python3 -m venv /opt/casa-py
+sudo /opt/casa-py/bin/pip install -q --disable-pip-version-check -r /opt/casa/scripts/requirements.txt
 sudo install -m 0644 /opt/casa/deploy/casa.service /etc/systemd/system/casa.service
 sudo install -m 0644 /opt/casa/deploy/nginx-casa.conf /etc/nginx/sites-available/casa
 sudo ln -sf /etc/nginx/sites-available/casa /etc/nginx/sites-enabled/casa

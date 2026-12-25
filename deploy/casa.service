@@ -7,7 +7,7 @@ Wants=network-online.target
 User=casa
 Group=casa
 WorkingDirectory=/var/lib/casa
-Environment=NODE_ENV=production HOST=127.0.0.1 PORT=8796 DB_PATH=/var/lib/casa/casa.db
+Environment=NODE_ENV=production HOST=127.0.0.1 PORT=8796 DB_PATH=/var/lib/casa/casa.db BILL_PYTHON=/opt/casa-py/bin/python
 EnvironmentFile=/etc/casa/casa.env
 ExecStart=/usr/bin/node /opt/casa/server.js
 Restart=always

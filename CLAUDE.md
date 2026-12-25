@@ -80,7 +80,7 @@ home network ──HTTP──> nginx casa.lan :80 (LAN allow list) ──┘
   10,13,18, server local time; empty turns it off) `listsDigest` goes to every subscription if something is
   pending. Needs a secure context, so it works on the https hostname, not on casa.lan.
 - Bill PDFs: `POST /api/bills/parse` (body `application/pdf`, up to 15 MB) pipes the file to
-  `scripts/parse_bill.py` (pypdf; the deploy installs `python3-pypdf`), which returns the form fields; the
+  `scripts/parse_bill.py` (pypdf pinned in `scripts/requirements.txt`, in the `/opt/casa-py` venv the deploy keeps; `BILL_PYTHON` points at it), which returns the form fields; the
   response flags a bill already loaded (same number, or same service and period).
 - `public/servicios.html` computes its KPIs and insight texts from `/api/services` on every load; rows typed by hand
   may lack fields, so comparisons only use the bills that have them.

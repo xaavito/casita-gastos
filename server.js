@@ -26,7 +26,7 @@ const config = {
   /* Fetch the blue dollar rate from public APIs; off in tests */
   fx: process.env.FX !== '0',
   /* local hours for the lists reminder; PUSH_HOURS= (empty) turns it off */
-  billParser: ['python3', join(ROOT, 'scripts', 'parse_bill.py')],
+  billParser: [process.env.BILL_PYTHON || 'python3', join(ROOT, 'scripts', 'parse_bill.py')],
   pushHours: (process.env.PUSH_HOURS ?? '10,13,18').split(',').filter(Boolean).map(Number),
 };
 const SESSION_DAYS = 90;

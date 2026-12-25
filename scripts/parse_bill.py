@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Reads one utility bill PDF (Edenor, Naturgy or AySA) from stdin and prints the expense form fields as JSON.
 
-Same patterns as the analysis that started the app (raw.json / import-bills.js). Needs pypdf
-(Ubuntu: apt install python3-pypdf). Exit 2 with {"error": ...} when the bill is not recognized.
+Same patterns as the analysis that started the app (raw.json / import-bills.js). Needs the pypdf in
+requirements.txt: older versions drop spaces between words and the patterns miss. Exit 2 with {"error": ...} when the bill is not recognized.
 """
 import io
 import json
