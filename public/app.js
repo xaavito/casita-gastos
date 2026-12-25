@@ -123,7 +123,7 @@ function expenseForm(el, exp, onSaved, preset = null) {
     method: exp?.method ?? null, installments: exp?.installments ?? null };
   el.innerHTML = `
     ${exp || preset ? '' : `<label class="pdfdrop" id="f-pdf"><input type="file" accept="application/pdf" hidden>
-      📄 <span><b>¿Es una factura de luz, gas o agua?</b> <span class="small mute">Arrastrá el PDF acá o tocá para elegirlo y se completa solo.</span></span></label>`}
+      📄 <span><b>¿Factura de luz, gas o agua, o resumen de la tarjeta?</b> <span class="small mute">Arrastrá el PDF acá o tocá para elegirlo y se completa solo.</span></span></label>`}
     <div class="amount"><span>$</span><input id="f-amount" inputmode="decimal" autocomplete="off" placeholder="0"
       value="${exp ? esc(String(exp.amount).replace('.', ',')) : ''}" aria-label="Monto"></div>
     ${exp?.blue ? `<div class="small mute" style="margin-top:4px">Dólar blue ese día: ${money(exp.blue)} · US$ ${(exp.amount / exp.blue).toLocaleString('es-AR', { maximumFractionDigits: 0 })}</div>` : ''}
@@ -216,6 +216,7 @@ function expenseForm(el, exp, onSaved, preset = null) {
       const r = await fetch('/api/bills/parse', { method: 'POST', headers: { 'content-type': 'application/pdf' }, body: file });
       const b = await r.json();
       if (!r.ok) throw new Error(b.error ?? 'No se pudo leer la factura');
+      if (b.kind === 'card') return importCard(b, () => onSaved?.(null));
       const c = state.categories.find(x => x.service === b.service && !x.archived);
       if (!c) throw new Error(`No hay una categoría activa para ${b.service}`);
       v.category_id = c.id;
@@ -312,6 +313,54 @@ function editItem(item, after) {
       try { await api(`/api/items/${item.id}`, { method: 'DELETE' }); close(); after(); }
       catch (e) { toast(e.message, true); }
     });
+  });
+}
+
+/* ---------- card statement import ---------- */
+function importCard(st, after) {
+  openSheet((el, close) => {
+    el.classList.add('wide');
+    const v = { paid_by: state.me.email };
+    const cats = state.categories.filter(c => !c.archived && !c.service);
+    const lines = st.lines.map(l => ({ ...l, include: !l.exists && !l.skip && l.amount != null }));
+    const row = (l, i) => `<div class="cardline ${l.exists ? 'loaded' : ''}" data-i="${i}">
+      <input type="checkbox" data-inc ${l.include ? 'checked' : ''} ${l.exists ? 'disabled' : ''}>
+      <div class="grow"><input class="in small-in" data-note maxlength="200" value="${esc(l.note)}" ${l.exists ? 'disabled' : ''}>
+        <div class="s">${esc(l.detail)} · ${shortDate(l.bought)}${l.cuota ? ` · cuota ${l.cuota}/${l.cuotas}` : ''}${l.usd ? ` · US$ ${l.usd}` : ''}${l.exists ? ' · ya cargado' : ''}${l.known ? '' : ' · nuevo'}</div></div>
+      <select class="in small-in" data-cat ${l.exists ? 'disabled' : ''}>${cats.map(c => `<option value="${c.id}" ${c.id === l.category_id ? 'selected' : ''}>${c.emoji} ${esc(c.name)}</option>`).join('')}</select>
+      ${l.amount == null ? `<input class="in small-in num" data-amt inputmode="decimal" placeholder="$ ?">` : `<b class="num">${money(l.amount, 2)}</b>`}</div>`;
+    const totals = () => { const on = lines.filter(l => l.include && !l.exists); return [on.length, sum(on.map(l => +l.amount || 0))]; };
+    el.innerHTML = `<div class="row" style="margin-bottom:6px"><h2 class="grow">Resumen ${esc(st.bank)} · cierre ${shortDate(st.closing)}</h2><button class="link" id="x">Cerrar</button></div>
+      <div class="small mute">Las cuotas van con la fecha de cierre; lo demás, con su fecha. Lo que destildes queda recordado para el mes que viene, igual que la categoría y el detalle de cada comercio.</div>
+      <label class="f">Quién pagó</label>
+      <div class="seg" id="c-paid">${state.users.map(u => `<button type="button" data-email="${esc(u.email)}">${esc(u.name)}</button>`).join('')}</div>
+      <div class="cardlines">${lines.map(row).join('')}</div>
+      <button class="btn" id="c-go" style="margin-top:14px"></button>`;
+    const paint = () => {
+      el.querySelectorAll('#c-paid button').forEach(b => b.classList.toggle('on', b.dataset.email === v.paid_by));
+      const [n, t] = totals();
+      const go = el.querySelector('#c-go');
+      go.textContent = n ? `Cargar ${n} ${n === 1 ? 'gasto' : 'gastos'} · ${money(t, 2)}` : 'Guardar lo destildado';
+    };
+    el.querySelector('#x').onclick = close;
+    el.querySelectorAll('#c-paid button').forEach(b => b.onclick = () => { v.paid_by = b.dataset.email; paint(); });
+    el.querySelectorAll('.cardline').forEach(r => {
+      const l = lines[+r.dataset.i];
+      r.querySelector('[data-inc]').onchange = e => { l.include = e.target.checked; paint(); };
+      r.querySelector('[data-note]').oninput = e => { l.note = e.target.value; };
+      r.querySelector('[data-cat]').onchange = e => { l.category_id = +e.target.value; };
+      r.querySelector('[data-amt]')?.addEventListener('input', e => { l.amount = parseAmount(e.target.value); paint(); });
+    });
+    paint();
+    el.querySelector('#c-go').onclick = async e => {
+      const pending = lines.filter(l => !l.exists);
+      if (pending.some(l => l.include && !l.amount)) return toast('Falta el monto en pesos de alguna línea en dólares', true);
+      e.target.disabled = true;
+      try {
+        const r = await api('/api/import/card', { method: 'POST', body: { paid_by: v.paid_by, lines: pending } });
+        toast(r.created ? `Cargados ${r.created} gastos · ${money(r.total, 2)}` : 'Guardado'); close(); after?.();
+      } catch (err) { toast(err.message, true); e.target.disabled = false; }
+    };
   });
 }
 

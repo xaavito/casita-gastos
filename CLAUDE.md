@@ -82,6 +82,11 @@ home network ──HTTP──> nginx casa.lan :80 (LAN allow list) ──┘
 - Bill PDFs: `POST /api/bills/parse` (body `application/pdf`, up to 15 MB) pipes the file to
   `scripts/parse_bill.py` (pypdf pinned in `scripts/requirements.txt`, in the `/opt/casa-py` venv the deploy keeps; `BILL_PYTHON` points at it), which returns the form fields; the
   response flags a bill already loaded (same number, or same service and period).
+- Card statements: the same endpoint returns `kind: 'card'` with the lines (`card()` in `parse_bill.py`). Each line
+  gets a `merchantKey` (trip and order ids dropped, account numbers kept), a suggestion from `merchant_rules`
+  (exact merchant, then its first word, then keyword guesses) and an import key; `POST /api/import/card` loads the
+  ticked lines with `method = 'credito'` and `import_key` (unique, so nothing loads twice) and saves every
+  merchant's category, note and skip. Installments are dated on the closing date, other lines on their own date.
 - `public/servicios.html` computes its KPIs and insight texts from `/api/services` on every load; rows typed by hand
   may lack fields, so comparisons only use the bills that have them.
 

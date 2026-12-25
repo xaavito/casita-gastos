@@ -121,6 +121,16 @@ const MIGRATIONS = [
      auth TEXT NOT NULL,
      created_at TEXT NOT NULL DEFAULT (datetime('now'))
    );`,
+  /* Card statements: each imported line keeps a key so it is never loaded twice; merchants remember their category */
+  `ALTER TABLE expenses ADD COLUMN import_key TEXT;
+   CREATE UNIQUE INDEX expenses_import_key ON expenses (import_key) WHERE import_key IS NOT NULL;
+   CREATE TABLE merchant_rules (
+     merchant TEXT PRIMARY KEY,
+     category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+     note TEXT NOT NULL DEFAULT '',
+     skip INTEGER NOT NULL DEFAULT 0,
+     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+   );`,
 ];
 
 export function openDb(path) {

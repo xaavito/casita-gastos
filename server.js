@@ -222,6 +222,36 @@ export function createApp(cfg = config) {
     return [amount, b.category_id, String(b.note ?? '').slice(0, 300), paidBy, b.method || null, day, b.active === false ? 0 : 1];
   }
 
+  /* ---------- card statements ---------- */
+  /* Stable name of a merchant: trip or order ids (letters and digits mixed) go, account numbers stay */
+  const merchantKey = detail => String(detail).toUpperCase().replace(/C\.\d\d\/\d\d/g, ' ').split(/\s+/)
+    .filter(w => w && w !== '-0' && !(/[A-Z]/.test(w) && /\d/.test(w) && w.length >= 8)).join(' ');
+  const pretty = key => key.replace(/^(MERPAGO|DLO|PEDIDOSYA|MP)\*/, '').replace(/\b\d{5,}\b/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
+    .replace(/(^|[\s*/.])\p{L}/gu, c => c.toUpperCase());
+  const GUESS = [[/CABIFY|UBER|DIDI|SUBE|TAXI/, 'Transporte'], [/AUTOPISTA|AUBASA|CORRESUR|PEAJE|YPF|SHELL|AXION|LUBRIC|NEUM|SEGURO/, 'Auto'],
+    [/PEDIDOSYA|RAPPI|MCDONALD|CAFE/, 'Comida afuera / delivery'], [/PARAMOUN|NETFLIX|SPOTIFY|APPLE|DISNEY|HBO|MAX|GOOGLE|YOUTUBE|PERSONAL|MOVISTAR|CLARO|FIBERTEL/, 'Servicios'],
+    [/FARMACIA|FARMACITY|OSDE|SWISS|GALENO/, 'Salud'], [/COTO|CARREFOUR|JUMBO|DISCO|DIA |CHANGOMAS|VEA/, 'Súper'], [/PERCEPCIONES|IMPUESTOS/, 'Impuestos']];
+  const catByName = name => db.prepare('SELECT id FROM categories WHERE name = ? AND archived = 0 AND service IS NULL').get(name)?.id ?? null;
+  function suggest(merchant) {
+    const rule = db.prepare('SELECT * FROM merchant_rules WHERE merchant = ?').get(merchant)
+      ?? db.prepare('SELECT * FROM merchant_rules WHERE merchant = ?').get(merchant.split(/[\s*]/)[0]);
+    if (rule) return { category_id: rule.category_id ?? catByName('Misc'), note: rule.note || pretty(merchant), skip: Boolean(rule.skip), known: true };
+    const g = GUESS.find(([re]) => re.test(merchant));
+    return { category_id: catByName(g?.[1] ?? 'Misc') ?? catByName('Misc'), note: pretty(merchant), skip: false, known: false };
+  }
+  function cardLines(st) {
+    const lines = st.lines.map(l => {
+      const merchant = merchantKey(l.detail);
+      const amount = l.amount ?? (l.usd && blueFor(db, l.date) ? Math.round(l.usd * blueFor(db, l.date) * 100) / 100 : null);
+      const key = [st.bank, l.date, l.voucher, merchant, l.amount ?? `usd${l.usd}`, l.cuota ?? ''].join('|');
+      const exists = Boolean(db.prepare('SELECT 1 FROM expenses WHERE import_key = ?').get(key));
+      /* an installment is counted in the month it is charged: on the statement's closing date */
+      return { key, merchant, detail: l.detail, date: l.cuota ? st.closing : l.date, bought: l.date, cuota: l.cuota, cuotas: l.cuotas,
+        amount, usd: l.usd, exists, ...suggest(merchant) };
+    });
+    return { kind: 'card', bank: st.bank, closing: st.closing, lines };
+  }
+
   const inTx = fn => { db.exec('BEGIN'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
   const expenseOut = row => row && { ...row, details: row.details ? JSON.parse(row.details) : null };
 
@@ -362,14 +392,45 @@ export function createApp(cfg = config) {
       return { ok: true };
     },
 
-    /* Reads a bill PDF and says whether it was already loaded (same number, or same service and period) */
+    /* Reads a bill PDF and says whether it was already loaded (same number, or same service and period).
+       A card statement comes back as its lines, each with a suggestion and whether it is already loaded. */
     'POST /api/bills/parse': async req => {
       const bill = await parseBillPdf(await readPdf(req));
+      if (bill.kind === 'card') return cardLines(bill);
       const loaded = db.prepare(`SELECT 1 FROM bills WHERE service = ? AND number = ? UNION ALL
         SELECT 1 FROM expenses e JOIN categories c ON c.id = e.category_id
         WHERE c.service = ? AND json_extract(e.details, '$.desde') = ? AND json_extract(e.details, '$.hasta') = ? LIMIT 1`)
         .get(bill.service, String(bill.number ?? ''), bill.service, bill.desde ?? '', bill.hasta ?? '');
       return { ...bill, duplicate: Boolean(loaded) };
+    },
+
+    /* Loads the chosen statement lines as expenses and remembers every merchant's category, note and skip */
+    'POST /api/import/card': async (req, res, user) => {
+      const b = await readJson(req);
+      const paidBy = String(b.paid_by ?? '').toLowerCase();
+      if (!allowed.has(paidBy)) throw fail(400, 'Quién pagó: usuario inválido');
+      if (!Array.isArray(b.lines) || !b.lines.length || b.lines.length > 500) throw fail(400, 'No hay líneas');
+      return inTx(() => {
+        let created = 0, total = 0;
+        for (const l of b.lines) {
+          const merchant = String(l.merchant ?? '').slice(0, 80), note = String(l.note ?? '').trim().slice(0, 200);
+          if (!merchant || typeof l.key !== 'string') throw fail(400, 'Línea inválida');
+          const c = db.prepare('SELECT id, service FROM categories WHERE id = ?').get(l.category_id);
+          if (!c || c.service) throw fail(400, `Categoría inválida en ${note || merchant}`);
+          db.prepare(`INSERT INTO merchant_rules (merchant, category_id, note, skip) VALUES (?, ?, ?, ?)
+            ON CONFLICT(merchant) DO UPDATE SET category_id = excluded.category_id, note = excluded.note, skip = excluded.skip, updated_at = datetime('now')`)
+            .run(merchant, c.id, note, l.include ? 0 : 1);
+          if (!l.include) continue;
+          const amount = Math.round(Number(l.amount) * 100);
+          if (!Number.isFinite(amount) || amount <= 0) throw fail(400, `Monto inválido en ${note || merchant}`);
+          if (!isDate(l.date)) throw fail(400, 'Fecha inválida');
+          const full = l.cuota ? `${note} · cuota ${l.cuota}/${l.cuotas}` : note;
+          const r = db.prepare(`INSERT OR IGNORE INTO expenses (date, amount_cents, category_id, note, paid_by, blue, method, created_by, import_key)
+            VALUES (?, ?, ?, ?, ?, ?, 'credito', ?, ?)`).run(l.date, amount, c.id, full.slice(0, 300), paidBy, blueFor(db, l.date), user.email, l.key);
+          if (r.changes) { created++; total += amount; }
+        }
+        return { created, total: total / 100 };
+      });
     },
 
     'GET /api/recurring': () => db.prepare(`${RECURRING_SELECT} ORDER BY r.active DESC, r.day`).all(),

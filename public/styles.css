@@ -175,3 +175,15 @@ iframe.services { width: 100%; border: 0; height: calc(100vh - 150px); display: 
 .pdfdrop > span { display: grid; gap: 1px; font-size: 14px }
 .pdfdrop:hover, .pdfdrop.over { border-color: var(--accent); background: var(--accent-50) }
 .pdfdrop.busy { opacity: .6; pointer-events: none }
+.cardlines { margin-top: 14px; display: grid; gap: 8px }
+.cardline { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 12px }
+.cardline > input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); grid-row: span 2 }
+.cardline .s { font-size: 12px; color: var(--mute); margin-top: 3px }
+.cardline select, .cardline > b, .cardline [data-amt] { grid-column: 2 }
+.cardline > b { justify-self: end; margin-top: -30px }
+.cardline select { width: auto; max-width: 60% }
+.cardline.loaded { opacity: .5 }
+.small-in { padding: 7px 10px; font-size: 14px }
+.sheet.wide { max-width: 940px }
+@media (min-width: 700px) { .cardline { grid-template-columns: auto 1fr 210px 120px } .cardline > input[type=checkbox] { grid-row: auto }
+  .cardline select, .cardline > b, .cardline [data-amt] { grid-column: auto; max-width: none; margin: 0 } .cardline > b { text-align: right } }

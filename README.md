@@ -58,6 +58,9 @@ Then it kept growing:
   short months, catching up if the server was off). Amount, day and pause are managed in Settings.
 - **Bill PDFs**: drop an Edenor, Naturgy or AySA PDF on the form (or pick it on the phone) and the amount,
   period, consumption and charges are filled in, with a warning if that bill is already loaded.
+- **Card statements**: drop the PDF (ICBC Visa so far) and review every line before loading it.
+  Installments count in the month they are charged, merchants remember their category and note,
+  lines left out stay unticked next month, and a statement loaded twice adds nothing.
 - **Push reminders** at 10, 13 and 18 h with what is left on both lists, through standard Web Push
   (VAPID, encrypted payloads, no third-party service). On iPhone the app has to be installed first.
 - **Summary**, month by month or year over year, filterable by category and by person:

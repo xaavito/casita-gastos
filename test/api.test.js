@@ -12,6 +12,11 @@ const pushed = [];
 before(async () => {
   app = createApp({ dbPath: ':memory:', googleClientId: 'cid', users: USERS, devLogin: false, lanNoLogin: true, secureCookie: true, fx: false,
     billParser: ['node', '-e', `let b=[];process.stdin.on('data',c=>b.push(c)).on('end',()=>{const t=Buffer.concat(b).toString();
+      if(t.includes('Visa')){console.log(JSON.stringify({kind:'card',bank:'ICBC Visa',closing:'2027-03-19',lines:[
+        {date:'2027-03-02',voucher:'111111',detail:'CABIFY AR AB12CD34EF56',cuota:null,cuotas:null,amount:9000,usd:null},
+        {date:'2026-10-02',voucher:'222222',detail:'MERPAGO*GOMERIASUR',cuota:5,cuotas:12,amount:50000.5,usd:null},
+        {date:'2027-03-10',voucher:'000001',detail:'SEGUROSACME     000111222    -0',cuota:null,cuotas:null,amount:120000,usd:null},
+        {date:'2027-03-12',voucher:'333333',detail:'MERPAGO*CAFELUNA',cuota:null,cuotas:null,amount:5000,usd:null}]}));return}
       if(!t.includes('Edenor')){console.log(JSON.stringify({error:'No parece una factura'}));process.exit(2)}
       console.log(JSON.stringify({service:'luz',number:'X1',total:45000,emision:'2027-02-01',desde:'2027-01-01',hasta:'2027-01-31',consumo:300,fijo:5000,variable:30000,tarifa:'R2'}))})`],
     pushHours: [], pushFetch: async (url, init) => { pushed.push({ url, init }); return new Response(null, { status: url.includes('gone') ? 410 : 201 }); } });
@@ -300,4 +305,32 @@ test('a bill PDF is read on the server and flagged when that period is already l
   await call('/api/expenses', { method: 'POST', cookie, body: { date: '2027-02-05', amount: first.total, category_id: luz.id, paid_by: 'a@test.com',
     details: { desde: first.desde, hasta: first.hasta } } });
   assert.equal((await (await pdf('%PDF Edenor')).json()).duplicate, true);
+});
+
+test('a card statement: installments on the closing date, merchants remembered, skipped ones stay skipped, nothing twice', async () => {
+  const { cookie } = await login();
+  const cats = await (await call('/api/categories', { cookie })).json();
+  const id = name => cats.find(c => c.name === name).id;
+  const parse = async () => (await (await fetch(base + '/api/bills/parse', { method: 'POST', headers: { cookie, 'content-type': 'application/pdf' }, body: '%PDF Visa' })).json());
+  const st = await parse();
+  assert.equal(st.kind, 'card');
+  const [cabify, neum, seguro, cafe] = st.lines;
+  assert.equal(cabify.merchant, 'CABIFY AR', 'trip id dropped');
+  assert.equal(cabify.category_id, id('Transporte'));
+  assert.equal(neum.date, '2027-03-19');
+  assert.equal(seguro.merchant, 'SEGUROSACME 000111222');
+
+  const lines = st.lines.map(l => ({ ...l, include: l !== seguro, ...(l === cafe ? { category_id: id('Comida afuera / delivery'), note: 'Café' } : {}) }));
+  assert.equal((await call('/api/import/card', { method: 'POST', cookie, body: { paid_by: 'x@test.com', lines } })).status, 400);
+  const r = await (await call('/api/import/card', { method: 'POST', cookie, body: { paid_by: 'a@test.com', lines } })).json();
+  assert.deepEqual(r, { created: 3, total: 64000.5 });
+  assert.equal(db.prepare("SELECT note FROM expenses WHERE import_key = ?").get(neum.key).note, 'Gomeriasur · cuota 5/12');
+
+  const again = await parse();
+  assert.ok(again.lines.filter(l => l.merchant !== seguro.merchant).every(l => l.exists));
+  assert.equal(again.lines.find(l => l.merchant === seguro.merchant).skip, true);
+  const f = again.lines.find(l => l.merchant === 'MERPAGO*CAFELUNA');
+  assert.equal(f.note, 'Café');
+  assert.equal(f.category_id, id('Comida afuera / delivery'));
+  assert.deepEqual(await (await call('/api/import/card', { method: 'POST', cookie, body: { paid_by: 'a@test.com', lines: again.lines.map(l => ({ ...l, include: !l.skip })) } })).json(), { created: 0, total: 0 });
 });

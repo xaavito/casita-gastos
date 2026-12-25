@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Reads one utility bill PDF (Edenor, Naturgy or AySA) from stdin and prints the expense form fields as JSON.
+"""Reads a PDF from stdin and prints JSON: a utility bill (Edenor, Naturgy, AySA) as expense form fields, or a
+credit card statement (ICBC Visa so far) as its lines.
 
 Same patterns as the analysis that started the app (raw.json / import-bills.js). Needs the pypdf in
 requirements.txt: older versions drop spaces between words and the patterns miss. Exit 2 with {"error": ...} when the bill is not recognized.
@@ -60,20 +61,54 @@ def agua(t):
                 fijo=num(g(r"Cargo Fijo \(ver cálculo al dorso\) ([\d.,]+)", t)), variable=num(g(r"Ver cálculo al dorso ([\d.,]+)", t)))
 
 
+LINE = re.compile(r'(\d\d)\.(\d\d)\.(\d\d) (\d{6})\*? +(.+?) +(?:C\.(\d\d)/(\d\d) +)?([\d.]+,\d\d)(?: +([\d.]+,\d\d))?(?= |$)')
+TAX = re.compile(r'(\d\d)\.(\d\d)\.(\d\d) ((?:IIBB|IVA|DB\.RG|IMP)[^\n]*?) {2,}([\d.]+,\d\d) +[\d.]+,\d\d')
+
+
+def card(t):
+    """Statement lines; the text layer repeats some lines, so they are deduplicated."""
+    seen, lines = set(), []
+    for row in t.splitlines():
+        for m in LINE.finditer(row):
+            dd, mm, yy, voucher, detail, c, n, ars, usd = m.groups()
+            if 'SU PAGO' in detail or 'SALDO' in detail:
+                continue
+            in_usd = bool(re.search(r'USD\b', detail))
+            detail = re.sub(r'\s{2,}.*$', '', detail.strip())
+            key = (dd, mm, yy, voucher, detail.split()[0], ars)
+            if key in seen:
+                continue
+            seen.add(key)
+            lines.append(dict(date=f'20{yy}-{mm}-{dd}', voucher=voucher, detail=detail,
+                              cuota=int(c) if c else None, cuotas=int(n) if n else None,
+                              amount=None if in_usd else num(ars), usd=num(ars) if in_usd else None))
+    taxes = [(f'20{m[2]}-{m[1]}-{m[0]}', num(m[4])) for m in TAX.findall(t)]
+    if not lines:
+        return None
+    dates = [x['date'] for x in lines] + [x[0] for x in taxes]
+    closing = max(dates)
+    if taxes:
+        lines.append(dict(date=closing, voucher='taxes', detail='PERCEPCIONES E IMPUESTOS', cuota=None, cuotas=None,
+                          amount=round(sum(x[1] for x in taxes), 2), usd=None))
+    return dict(kind='card', bank='ICBC Visa', closing=closing, lines=lines)
+
+
 def parse(pdf_bytes):
     text = "\n\f\n".join((p.extract_text() or "") for p in pypdf.PdfReader(io.BytesIO(pdf_bytes)).pages)
     low = text.lower()
+    if 'total consumos' in low and 'visa' in low:
+        return card(text)
     kind = luz if 'edenor' in low else gas if 'naturgy' in low else agua if 'aysa' in low else None
     if not kind:
         return None
     out = kind(text)
-    return out if out['total'] else None
+    return dict(out, kind='bill') if out['total'] else None
 
 
 if __name__ == '__main__':
     try:
         bill = parse(sys.stdin.buffer.read())
-        err = 'No parece una factura de Edenor, Naturgy o AySA'
+        err = 'No parece una factura de Edenor, Naturgy o AySA ni un resumen de tarjeta Visa'
     except Exception as e:  # damaged or encrypted PDF
         bill, err = None, f'No se pudo leer el PDF: {e}'
     if not bill:
