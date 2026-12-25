@@ -74,7 +74,7 @@ def card(t):
             if 'SU PAGO' in detail or 'SALDO' in detail:
                 continue
             in_usd = bool(re.search(r'USD\b', detail))
-            detail = re.sub(r'\s{2,}.*$', '', detail.strip())
+            detail = re.sub(r'\s+', ' ', detail.strip())  # keep account and policy numbers: they tell débitos apart
             key = (dd, mm, yy, voucher, detail.split()[0], ars)
             if key in seen:
                 continue
