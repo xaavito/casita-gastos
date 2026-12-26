@@ -627,7 +627,11 @@ function installmentsCard(s) {
     const first = addMonths(i.date.slice(0, 7), 1), last = addMonths(first, i.installments - 1);
     const paid = Math.max(0, Math.min(i.installments, monthsBetween(first, now)));
     return { ...i, per: i.amount / i.installments, first, last, paid };
-  }).filter(p => p.last >= now);
+  }).concat((s.cardPlans ?? []).filter(keep).map(i => {
+    /* the statement's own cuota is already debited in its month; what is left starts the month after */
+    const upto = i.date.slice(0, 7);
+    return { ...i, first: addMonths(upto, 1), last: addMonths(upto, i.installments - i.cuota), paid: i.cuota };
+  })).filter(p => p.last >= now).sort((a, b) => a.last.localeCompare(b.last));
   if (!plans.length) return '';
   const due = next.map(m => sum(plans.filter(p => p.first <= m && m <= p.last).map(p => p.per)));
   const pending = sum(plans.map(p => p.per * (p.installments - p.paid)));
@@ -638,7 +642,7 @@ function installmentsCard(s) {
     ${plans.length > 6 ? `<details><summary class="small mute" style="margin-top:10px;cursor:pointer">Ver todas (${plans.length})</summary>${plans.slice(6).map(planRow).join('')}</details>` : ''}</div>`;
 }
 const planRow = p => `<div class="row small" style="margin-top:8px"><span class="grow">${cat(p.category_id).emoji} ${esc(p.note && p.note !== '[prueba]' ? p.note : cat(p.category_id).name)}
-  <span class="mute">· cuota ${Math.min(p.paid + 1, p.installments)} de ${p.installments}, hasta ${shortMonth(p.last)}</span></span><span class="num">${money(p.per)}</span></div>`;
+  <span class="mute">· cuota ${Math.min(p.paid + 1, p.installments)} de ${p.installments}, hasta ${shortMonth(p.last)}${p.cuota ? ' · tarjeta' : ''}</span></span><span class="num">${money(p.per)}</span></div>`;
 const monthsBetween = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5) - +a.slice(5));
 
 function detailCard(title, cur, prev, prevLabel, curSame = cur) {

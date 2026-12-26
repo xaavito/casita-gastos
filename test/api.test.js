@@ -327,6 +327,8 @@ test('a card statement: everything on the debit date, merchants remembered, skip
   const r = await (await call('/api/import/card', { method: 'POST', cookie, body: { paid_by: 'a@test.com', lines } })).json();
   assert.deepEqual(r, { created: 3, total: 64000.5 });
   assert.equal(db.prepare("SELECT note FROM expenses WHERE import_key = ?").get(neum.key).note, 'Gomeriasur · cuota 5/12');
+  const plans = (await (await call('/api/summary', { cookie })).json()).cardPlans;
+  assert.deepEqual(plans.map(p => [p.note, p.cuota, p.installments, p.per, p.date]), [['Gomeriasur', 5, 12, 50000.5, '2027-04-02']], 'only running installments, from the latest statement');
 
   const again = await parse();
   assert.ok(again.lines.filter(l => l.merchant !== seguro.merchant).every(l => l.exists));

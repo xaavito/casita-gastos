@@ -239,6 +239,14 @@ export function createApp(cfg = config) {
     const g = GUESS.find(([re]) => re.test(merchant));
     return { category_id: catByName(g?.[1] ?? 'Misc') ?? catByName('Misc'), note: pretty(merchant), skip: false, known: false };
   }
+  /* Installments still running on the latest statement of each card: what that statement says is left */
+  function cardPlans() {
+    return db.prepare(`SELECT id, date, amount_cents / 100.0 per, category_id, note, paid_by FROM expenses e
+      WHERE import_key IS NOT NULL AND date = (SELECT max(date) FROM expenses x
+        WHERE x.import_key LIKE substr(e.import_key, 1, instr(e.import_key, '|')) || '%')`).all()
+      .map(e => { const m = /^(.*) · cuota (\d+)\/(\d+)$/.exec(e.note ?? ''); return m && +m[2] < +m[3] && { ...e, note: m[1], cuota: +m[2], installments: +m[3] }; })
+      .filter(Boolean);
+  }
   function cardLines(st) {
     const lines = st.lines.map(l => {
       const merchant = merchantKey(l.detail);
@@ -508,6 +516,7 @@ export function createApp(cfg = config) {
         FROM expenses GROUP BY 1, 2, 3, 4 ORDER BY 1`).all(),
       installments: db.prepare(`SELECT id, date, amount_cents / 100.0 amount, installments, category_id, note, paid_by
         FROM expenses WHERE installments > 1 ORDER BY date`).all(),
+      cardPlans: cardPlans(),
       bills: db.prepare(`SELECT substr(issued, 1, 7) month, service, paid_by, sum(total_cents) / 100.0 total
         FROM bills WHERE number NOT LIKE 'manual-%' GROUP BY 1, 2, 3 ORDER BY 1`).all(),
     }),
