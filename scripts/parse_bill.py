@@ -61,6 +61,7 @@ def agua(t):
                 fijo=num(g(r"Cargo Fijo \(ver cálculo al dorso\) ([\d.,]+)", t)), variable=num(g(r"Ver cálculo al dorso ([\d.,]+)", t)))
 
 
+MONTHS = dict(ene=1, feb=2, mar=3, abr=4, may=5, jun=6, jul=7, ago=8, sep=9, set=9, oct=10, nov=11, dic=12)
 LINE = re.compile(r'(\d\d)\.(\d\d)\.(\d\d) (\d{6})\*? +(.+?) +(?:C\.(\d\d)/(\d\d) +)?([\d.]+,\d\d)(?: +([\d.]+,\d\d))?(?= |$)')
 TAX = re.compile(r'(\d\d)\.(\d\d)\.(\d\d) ((?:IIBB|IVA|DB\.RG|IMP)[^\n]*?) {2,}([\d.]+,\d\d) +[\d.]+,\d\d')
 
@@ -87,10 +88,13 @@ def card(t):
         return None
     dates = [x['date'] for x in lines] + [x[0] for x in taxes]
     closing = max(dates)
+    # header dates (due, closing, previous and next ones) come scrambled; the due date is the first one after the closing
+    header = sorted(f'20{y}-{MONTHS[m.lower()]:02d}-{d}' for d, m, y in re.findall(r'\b(\d\d) (Ene|Feb|Mar|Abr|May|Jun|Jul|Ago|Sep|Set|Oct|Nov|Dic) (\d\d)\b', t))
+    due = next((x for x in header if x > closing), None)
     if taxes:
         lines.append(dict(date=closing, voucher='taxes', detail='PERCEPCIONES E IMPUESTOS', cuota=None, cuotas=None,
                           amount=round(sum(x[1] for x in taxes), 2), usd=None))
-    return dict(kind='card', bank='ICBC Visa', closing=closing, lines=lines)
+    return dict(kind='card', bank='ICBC Visa', closing=closing, due=due, lines=lines)
 
 
 def parse(pdf_bytes):

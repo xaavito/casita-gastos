@@ -245,11 +245,11 @@ export function createApp(cfg = config) {
       const amount = l.amount ?? (l.usd && blueFor(db, l.date) ? Math.round(l.usd * blueFor(db, l.date) * 100) / 100 : null);
       const key = [st.bank, l.date, l.voucher, merchant, l.amount ?? `usd${l.usd}`, l.cuota ?? ''].join('|');
       const exists = Boolean(db.prepare('SELECT 1 FROM expenses WHERE import_key = ?').get(key));
-      /* an installment is counted in the month it is charged: on the statement's closing date */
-      return { key, merchant, detail: l.detail, date: l.cuota ? st.closing : l.date, bought: l.date, cuota: l.cuota, cuotas: l.cuotas,
+      /* the whole statement counts on the day it is debited, so it lands in the month it is paid */
+      return { key, merchant, detail: l.detail, date: st.due ?? st.closing, bought: l.date, cuota: l.cuota, cuotas: l.cuotas,
         amount, usd: l.usd, exists, ...suggest(merchant) };
     });
-    return { kind: 'card', bank: st.bank, closing: st.closing, lines };
+    return { kind: 'card', bank: st.bank, closing: st.closing, due: st.due ?? st.closing, lines };
   }
 
   const inTx = fn => { db.exec('BEGIN'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };

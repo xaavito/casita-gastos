@@ -330,8 +330,8 @@ function importCard(st, after) {
       <select class="in small-in" data-cat ${l.exists ? 'disabled' : ''}>${cats.map(c => `<option value="${c.id}" ${c.id === l.category_id ? 'selected' : ''}>${c.emoji} ${esc(c.name)}</option>`).join('')}</select>
       ${l.amount == null ? `<input class="in small-in num" data-amt inputmode="decimal" placeholder="$ ?">` : `<b class="num">${money(l.amount, 2)}</b>`}</div>`;
     const totals = () => { const on = lines.filter(l => l.include && !l.exists); return [on.length, sum(on.map(l => +l.amount || 0))]; };
-    el.innerHTML = `<div class="row" style="margin-bottom:6px"><h2 class="grow">Resumen ${esc(st.bank)} · cierre ${shortDate(st.closing)}</h2><button class="link" id="x">Cerrar</button></div>
-      <div class="small mute">Las cuotas van con la fecha de cierre; lo demás, con su fecha. Lo que destildes queda recordado para el mes que viene, igual que la categoría y el detalle de cada comercio.</div>
+    el.innerHTML = `<div class="row" style="margin-bottom:6px"><h2 class="grow">Resumen ${esc(st.bank)} · se debita el ${shortDate(st.due)}</h2><button class="link" id="x">Cerrar</button></div>
+      <div class="small mute">Todo se carga con la fecha de débito, en el mes en que se paga. Lo que destildes queda recordado para el mes que viene, igual que la categoría y el detalle de cada comercio.</div>
       <label class="f">Quién pagó</label>
       <div class="seg" id="c-paid">${state.users.map(u => `<button type="button" data-email="${esc(u.email)}">${esc(u.name)}</button>`).join('')}</div>
       <div class="cardlines">${lines.map(row).join('')}</div>

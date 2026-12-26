@@ -1,5 +1,5 @@
 /* API always from the network; the shell is network-first with the cache as offline fallback */
-const CACHE = 'casa-v10';
+const CACHE = 'casa-v11';
 const SHELL = ['/', '/index.html', '/app.js', '/lib.js', '/styles.css', '/servicios.html', '/vendor/chart.umd.min.js', '/vendor/fonts/inter-latin-wght.woff2',
   '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png'];
 

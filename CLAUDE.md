@@ -86,7 +86,7 @@ home network ──HTTP──> nginx casa.lan :80 (LAN allow list) ──┘
   gets a `merchantKey` (trip and order ids dropped, account numbers kept), a suggestion from `merchant_rules`
   (exact merchant, then its first word, then keyword guesses) and an import key; `POST /api/import/card` loads the
   ticked lines with `method = 'credito'` and `import_key` (unique, so nothing loads twice) and saves every
-  merchant's category, note and skip. Installments are dated on the closing date, other lines on their own date.
+  merchant's category, note and skip. Every line is dated on the statement's debit date (the first header date after the closing), so it counts in the month it is paid.
 - `public/servicios.html` computes its KPIs and insight texts from `/api/services` on every load; rows typed by hand
   may lack fields, so comparisons only use the bills that have them.
 

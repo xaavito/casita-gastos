@@ -12,7 +12,7 @@ const pushed = [];
 before(async () => {
   app = createApp({ dbPath: ':memory:', googleClientId: 'cid', users: USERS, devLogin: false, lanNoLogin: true, secureCookie: true, fx: false,
     billParser: ['node', '-e', `let b=[];process.stdin.on('data',c=>b.push(c)).on('end',()=>{const t=Buffer.concat(b).toString();
-      if(t.includes('Visa')){console.log(JSON.stringify({kind:'card',bank:'ICBC Visa',closing:'2027-03-19',lines:[
+      if(t.includes('Visa')){console.log(JSON.stringify({kind:'card',bank:'ICBC Visa',closing:'2027-03-19',due:'2027-04-02',lines:[
         {date:'2027-03-02',voucher:'111111',detail:'CABIFY AR AB12CD34EF56',cuota:null,cuotas:null,amount:9000,usd:null},
         {date:'2026-10-02',voucher:'222222',detail:'MERPAGO*GOMERIASUR',cuota:5,cuotas:12,amount:50000.5,usd:null},
         {date:'2027-03-10',voucher:'000001',detail:'SEGUROSACME     000111222    -0',cuota:null,cuotas:null,amount:120000,usd:null},
@@ -307,7 +307,7 @@ test('a bill PDF is read on the server and flagged when that period is already l
   assert.equal((await (await pdf('%PDF Edenor')).json()).duplicate, true);
 });
 
-test('a card statement: installments on the closing date, merchants remembered, skipped ones stay skipped, nothing twice', async () => {
+test('a card statement: everything on the debit date, merchants remembered, skipped ones stay skipped, nothing twice', async () => {
   const { cookie } = await login();
   const cats = await (await call('/api/categories', { cookie })).json();
   const id = name => cats.find(c => c.name === name).id;
@@ -317,7 +317,9 @@ test('a card statement: installments on the closing date, merchants remembered, 
   const [cabify, neum, seguro, cafe] = st.lines;
   assert.equal(cabify.merchant, 'CABIFY AR', 'trip id dropped');
   assert.equal(cabify.category_id, id('Transporte'));
-  assert.equal(neum.date, '2027-03-19');
+  assert.equal(neum.date, '2027-04-02');
+  assert.equal(cabify.date, '2027-04-02', 'everything on the debit date');
+  assert.equal(cabify.bought, '2027-03-02');
   assert.equal(seguro.merchant, 'SEGUROSACME 000111222');
 
   const lines = st.lines.map(l => ({ ...l, include: l !== seguro, ...(l === cafe ? { category_id: id('Comida afuera / delivery'), note: 'Café' } : {}) }));
