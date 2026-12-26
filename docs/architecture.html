@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>casita-gastos architecture</title>
+<meta name="claude:search" content="Architecture diagram of a household expenses web app. It shows how the phones reach the server through a Cloudflare tunnel or the home network, the Node server modules, the SQLite database, the Python PDF reader and the outside services. Below, three step-by-step flows: loading a card statement, a push reminder and signing in.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#f8fafc,#0b1020);--card:light-dark(#fff,#121a2e);--ink:light-dark(#0f172a,#e2e8f0);--mute:light-dark(#64748b,#94a3b8);
+  --line:light-dark(#e2e8f0,#1e293b);--acc:light-dark(#4f46e5,#818cf8);--acc-soft:light-dark(#eef2ff,#1e1b4b);
+  --cf:#f28e2b;--lan:light-dark(#499894,#7fc8c2);--py:light-dark(#b07aa1,#d4a6c8);--db:light-dark(#4e79a7,#8fb5dd);--ext:light-dark(#79706e,#bab0ac)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,44px);line-height:1.08;margin:0 0 10px;letter-spacing:-.02em;max-width:24ch}
+.lead{color:var(--mute);max-width:68ch;margin:0}
+figure{margin:24px 0 0;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px}
+.scroll{overflow-x:auto}
+svg.arch{display:block;width:100%;min-width:900px;height:auto}
+figcaption{color:var(--mute);font-size:14px;padding:10px 8px 4px}
+svg text{font-family:Inter,system-ui,sans-serif;fill:currentColor}
+h2{font-size:24px;margin:0 0 6px;letter-spacing:-.01em}
+.flows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px;margin-top:18px}
+.flow{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.flow h3{margin:0 0 12px;font-size:17px}
+.flow ol{margin:0;padding:0;list-style:none;counter-reset:s}
+.flow li{counter-increment:s;position:relative;padding:0 0 12px 34px;font-size:15px}
+.flow li::before{content:counter(s);position:absolute;left:0;top:1px;width:22px;height:22px;border-radius:50%;background:var(--acc-soft);color:var(--acc);font-size:12px;font-weight:700;display:grid;place-items:center}
+.flow li:not(:last-child)::after{content:"";position:absolute;left:10.5px;top:26px;bottom:2px;width:1px;background:var(--line)}
+code{font-size:.9em;background:var(--acc-soft);color:var(--acc);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+.tables{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.tables span{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;font-size:14px}
+.tables b{font-weight:600}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px;margin-top:18px}
+.facts div{border-top:2px solid var(--acc);padding-top:10px}
+.facts b{display:block;font-size:17px}
+.facts p{margin:4px 0 0;color:var(--mute);font-size:15px}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap">
+  <h1>One Node process serves everything: both phones, the tunnel and the home network</h1>
+  <p class="lead">casita-gastos runs on the home server as a systemd service. From outside it is reached through Cloudflare with Google sign-in; at home, through <code>casa.lan</code> with no login. Both end in the same <code>server.js</code>, which stores everything in SQLite and only goes out to the internet to check a sign-in, fetch the dollar rate and send reminders.</p>
+
+  <figure>
+    <div class="scroll">
+    <svg class="arch" viewBox="0 0 1200 770" role="img" aria-label="The phones reach the Node server through Cloudflare and cloudflared, or through the home network and nginx. The server uses SQLite, a Python PDF reader and three outside services: Google, the dollar rate APIs and the push services, which deliver reminders to the phones.">
+      <defs>
+        <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+        <marker id="ac" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--acc)"/></marker>
+      </defs>
+
+      <!-- clients -->
+      <g>
+        <rect x="30" y="150" width="170" height="250" rx="16" fill="var(--card)" stroke="var(--line)"/>
+        <text x="115" y="180" text-anchor="middle" font-size="15" font-weight="700">Both phones</text>
+        <text x="115" y="198" text-anchor="middle" font-size="12" fill="var(--mute)" style="fill:var(--mute)">installed PWA</text>
+        <rect x="58" y="215" width="50" height="92" rx="9" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <rect x="64" y="225" width="38" height="66" rx="3" fill="var(--acc-soft)"/>
+        <rect x="122" y="215" width="50" height="92" rx="9" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <rect x="128" y="225" width="38" height="66" rx="3" fill="var(--acc-soft)"/>
+        <text x="83" y="324" text-anchor="middle" font-size="12">Ana</text>
+        <text x="147" y="324" text-anchor="middle" font-size="12">Beto</text>
+        <text x="115" y="352" text-anchor="middle" font-size="12" style="fill:var(--mute)">app.js · Chart.js</text>
+        <text x="115" y="369" text-anchor="middle" font-size="12" style="fill:var(--mute)">service worker:</text>
+        <text x="115" y="385" text-anchor="middle" font-size="12" style="fill:var(--mute)">offline + reminders</text>
+      </g>
+
+      <!-- paths in -->
+      <g>
+        <rect x="280" y="90" width="170" height="86" rx="14" fill="var(--card)" stroke="var(--cf)" stroke-width="1.6"/>
+        <text x="365" y="122" text-anchor="middle" font-size="15" font-weight="700">Cloudflare</text>
+        <text x="365" y="141" text-anchor="middle" font-size="12" style="fill:var(--mute)">public hostname, HTTPS</text>
+        <text x="365" y="158" text-anchor="middle" font-size="12" style="fill:var(--mute)">Google sign-in</text>
+
+        <rect x="280" y="380" width="170" height="86" rx="14" fill="var(--card)" stroke="var(--lan)" stroke-width="1.6"/>
+        <text x="365" y="412" text-anchor="middle" font-size="15" font-weight="700">Home network</text>
+        <text x="365" y="431" text-anchor="middle" font-size="12" style="fill:var(--mute)">casa.lan via local DNS</text>
+        <text x="365" y="448" text-anchor="middle" font-size="12" style="fill:var(--mute)">http, no login</text>
+      </g>
+      <path d="M200 225 C240 200 250 150 278 140" fill="none" stroke="var(--cf)" stroke-width="2" marker-end="url(#a)" style="color:var(--cf)"/>
+      <text x="214" y="160" font-size="12" style="fill:var(--cf)">away</text>
+      <path d="M200 330 C240 360 250 410 278 418" fill="none" stroke="var(--lan)" stroke-width="2" marker-end="url(#a)" style="color:var(--lan)"/>
+      <text x="212" y="402" font-size="12" style="fill:var(--lan)">at home</text>
+
+      <!-- server -->
+      <rect x="490" y="30" width="690" height="590" rx="22" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="6 6"/>
+      <text x="512" y="58" font-size="14" font-weight="700">Home server</text>
+      <text x="625" y="58" font-size="12" style="fill:var(--mute)">Ubuntu · systemd casa.service · deployed with rsync</text>
+
+      <rect x="515" y="100" width="150" height="62" rx="12" fill="var(--card)" stroke="var(--cf)"/>
+      <text x="590" y="127" text-anchor="middle" font-size="14" font-weight="600">cloudflared</text>
+      <text x="590" y="146" text-anchor="middle" font-size="12" style="fill:var(--mute)">outbound tunnel</text>
+      <path d="M450 133 L513 131" fill="none" stroke="var(--cf)" stroke-width="2" marker-end="url(#a)" style="color:var(--cf)"/>
+      <text x="481" y="122" text-anchor="middle" font-size="11" style="fill:var(--cf)">tunnel</text>
+
+      <rect x="515" y="392" width="150" height="62" rx="12" fill="var(--card)" stroke="var(--lan)"/>
+      <text x="590" y="419" text-anchor="middle" font-size="14" font-weight="600">nginx</text>
+      <text x="590" y="438" text-anchor="middle" font-size="12" style="fill:var(--mute)">LAN addresses only</text>
+      <path d="M450 423 L513 423" fill="none" stroke="var(--lan)" stroke-width="2" marker-end="url(#a)" style="color:var(--lan)"/>
+
+      <!-- node app -->
+      <rect x="720" y="80" width="440" height="360" rx="18" fill="var(--acc-soft)" stroke="var(--acc)" stroke-width="1.8"/>
+      <text x="742" y="110" font-size="16" font-weight="700" style="fill:var(--acc)">server.js</text>
+      <text x="826" y="110" font-size="12" style="fill:var(--mute)">Node 24, no dependencies · 127.0.0.1:8796</text>
+      <path d="M665 131 C690 131 695 160 718 168" fill="none" stroke="var(--acc)" stroke-width="2" marker-end="url(#ac)"/>
+      <text x="590" y="182" text-anchor="middle" font-size="11" style="fill:var(--acc)">Google session</text>
+      <path d="M665 423 C690 423 695 390 718 380" fill="none" stroke="var(--acc)" stroke-width="2" marker-end="url(#ac)"/>
+      <text x="590" y="474" text-anchor="middle" font-size="11" style="fill:var(--acc)">X-Real-IP → LAN</text>
+
+      <g font-size="13">
+        <rect x="742" y="128" width="196" height="54" rx="10" fill="var(--card)" stroke="var(--line)"/>
+        <text x="756" y="151" font-weight="600">API + PWA files</text>
+        <text x="756" y="169" font-size="12" style="fill:var(--mute)">node:http, /api/* routes</text>
+
+        <rect x="948" y="128" width="196" height="54" rx="10" fill="var(--card)" stroke="var(--line)"/>
+        <text x="962" y="151" font-weight="600">Sessions</text>
+        <text x="962" y="169" font-size="12" style="fill:var(--mute)">Google or LAN, 90-day cookie</text>
+
+        <rect x="742" y="192" width="196" height="54" rx="10" fill="var(--card)" stroke="var(--line)"/>
+        <text x="756" y="215" font-weight="600">Expenses, lists, installments</text>
+        <text x="756" y="233" font-size="12" style="fill:var(--mute)">summary and filters</text>
+
+        <rect x="948" y="192" width="196" height="54" rx="10" fill="var(--card)" stroke="var(--line)"/>
+        <text x="962" y="215" font-weight="600">PDF import</text>
+        <text x="962" y="233" font-size="12" style="fill:var(--mute)">bill or card statement</text>
+
+        <rect x="742" y="256" width="196" height="54" rx="10" fill="var(--card)" stroke="var(--line)"/>
+        <text x="756" y="279" font-weight="600">fx.js · blue dollar</text>
+        <text x="756" y="297" font-size="12" style="fill:var(--mute)">at startup and every 6 h</text>
+
+        <rect x="948" y="256" width="196" height="54" rx="10" fill="var(--card)" stroke="var(--line)"/>
+        <text x="962" y="279" font-weight="600">push.js · Web Push</text>
+        <text x="962" y="297" font-size="12" style="fill:var(--mute)">VAPID + aes128gcm, node:crypto</text>
+
+        <rect x="742" y="320" width="196" height="54" rx="10" fill="var(--card)" stroke="var(--line)"/>
+        <text x="756" y="343" font-weight="600">Repeating expenses</text>
+        <text x="756" y="361" font-size="12" style="fill:var(--mute)">runRecurring, hourly</text>
+
+        <rect x="948" y="320" width="196" height="54" rx="10" fill="var(--card)" stroke="var(--line)"/>
+        <text x="962" y="343" font-weight="600">Reminder</text>
+        <text x="962" y="361" font-size="12" style="fill:var(--mute)">10, 13 and 18 h if anything is left</text>
+      </g>
+      <text x="742" y="414" font-size="12" style="fill:var(--mute)">Tests: node:test, 19 cases against an in-memory database</text>
+
+      <!-- python -->
+      <rect x="720" y="490" width="210" height="96" rx="14" fill="var(--card)" stroke="var(--py)" stroke-width="1.6"/>
+      <text x="825" y="520" text-anchor="middle" font-size="14" font-weight="600">parse_bill.py</text>
+      <text x="825" y="539" text-anchor="middle" font-size="12" style="fill:var(--mute)">pypdf 6.18.1 in a venv</text>
+      <text x="825" y="556" text-anchor="middle" font-size="12" style="fill:var(--mute)">Edenor, Naturgy, AySA,</text>
+      <text x="825" y="572" text-anchor="middle" font-size="12" style="fill:var(--mute)">ICBC Visa statements</text>
+      <path d="M825 442 L825 488" fill="none" stroke="var(--py)" stroke-width="2" marker-end="url(#a)" style="color:var(--py)"/>
+      <text x="833" y="470" font-size="11" style="fill:var(--py)">PDF on stdin → JSON</text>
+
+      <!-- sqlite -->
+      <path d="M975 505 a85 16 0 0 1 170 0 v64 a85 16 0 0 1 -170 0 z" fill="var(--card)" stroke="var(--db)" stroke-width="1.6"/>
+      <path d="M975 505 a85 16 0 0 0 170 0" fill="none" stroke="var(--db)" stroke-width="1.6"/>
+      <text x="1060" y="545" text-anchor="middle" font-size="14" font-weight="600">casa.db</text>
+      <text x="1060" y="563" text-anchor="middle" font-size="12" style="fill:var(--mute)">SQLite · node:sqlite</text>
+      <path d="M1100 440 L1100 486" fill="none" stroke="var(--db)" stroke-width="2" marker-start="url(#a)" marker-end="url(#a)" style="color:var(--db)"/>
+      <text x="1108" y="468" font-size="11" style="fill:var(--db)">reads / writes</text>
+
+      <!-- external -->
+      <text x="30" y="666" font-size="13" font-weight="700" style="fill:var(--ext)">Outside, on the internet</text>
+      <g font-size="13">
+        <rect x="30" y="680" width="250" height="66" rx="12" fill="var(--card)" stroke="var(--ext)"/>
+        <text x="155" y="707" text-anchor="middle" font-weight="600">Push services</text>
+        <text x="155" y="726" text-anchor="middle" font-size="12" style="fill:var(--mute)">Google (Android) and Apple (iPhone)</text>
+
+        <rect x="520" y="680" width="230" height="66" rx="12" fill="var(--card)" stroke="var(--ext)"/>
+        <text x="635" y="707" text-anchor="middle" font-weight="600">Google Identity</text>
+        <text x="635" y="726" text-anchor="middle" font-size="12" style="fill:var(--mute)">checks the sign-in ID token</text>
+
+        <rect x="790" y="680" width="250" height="66" rx="12" fill="var(--card)" stroke="var(--ext)"/>
+        <text x="915" y="707" text-anchor="middle" font-weight="600">Dollar rate APIs</text>
+        <text x="915" y="726" text-anchor="middle" font-size="12" style="fill:var(--mute)">argentinadatos.com, dolarapi.com</text>
+      </g>
+            <path d="M722 436 L698 460 L698 630 L284 702" fill="none" stroke="var(--ext)" stroke-width="2" marker-end="url(#a)" style="color:var(--ext)"/>
+      <text x="300" y="652" font-size="11" style="fill:var(--ext)">encrypted message + VAPID signature</text>
+      <path d="M110 678 L110 402" fill="none" stroke="var(--ext)" stroke-width="2" stroke-dasharray="5 5" marker-end="url(#a)" style="color:var(--ext)"/>
+      <text x="118" y="560" font-size="11" style="fill:var(--ext)">notification</text>
+      <path d="M712 442 L712 640 L650 678" fill="none" stroke="var(--ext)" stroke-width="2" marker-end="url(#a)" style="color:var(--ext)" stroke-opacity=".9"/>
+      <text x="620" y="636" font-size="11" style="fill:var(--ext)">tokeninfo</text>
+      <path d="M952 442 L952 640 L918 678" fill="none" stroke="var(--ext)" stroke-width="2" marker-end="url(#a)" style="color:var(--ext)"/>
+      <text x="960" y="640" font-size="11" style="fill:var(--ext)">daily rate</text>
+    </svg>
+    </div>
+    <figcaption>Two ways into the same process: through Cloudflare with Google, or through the home network with no login. The grey arrows are the only traffic that leaves the house.</figcaption>
+  </figure>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Three flows, step by step</h2>
+  <div class="flows">
+    <div class="flow"><h3>Loading a card statement</h3><ol>
+      <li>The phone sends the PDF to <code>POST /api/bills/parse</code>.</li>
+      <li>The server pipes it to <code>parse_bill.py</code>, which returns the lines, the closing date and the debit date.</li>
+      <li>Each merchant looks up its rule in <code>merchant_rules</code>: category, note and whether it is left out.</li>
+      <li>The user reviews and confirms; <code>POST /api/import/card</code> creates the expenses on the debit date.</li>
+      <li>Every line stores a unique <code>import_key</code>, so a statement uploaded twice adds nothing.</li>
+    </ol></div>
+    <div class="flow"><h3>The 18 h reminder</h3><ol>
+      <li>A server timer wakes up at the next hour in <code>PUSH_HOURS</code>.</li>
+      <li>If anything is left on the shopping or to-do list, it builds one message.</li>
+      <li>It encrypts it for each subscribed phone and signs it with the VAPID key stored in the database.</li>
+      <li>Google or Apple deliver it; the service worker shows the notification and opens the lists when tapped.</li>
+      <li>A subscription that answers 404 or 410 is deleted.</li>
+    </ol></div>
+    <div class="flow"><h3>Signing in</h3><ol>
+      <li>Away: Google button; the server checks the ID token and that the email is one of the two allowed.</li>
+      <li>At home: with no Cloudflare headers and a private address, picking who you are is enough.</li>
+      <li>The session is a 90-day cookie; the Google one is Secure, the home one is not (casa.lan is http).</li>
+      <li>A home-network cookie is refused when it arrives through Cloudflare.</li>
+    </ol></div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>What the database keeps</h2>
+  <div class="tables">
+    <span><b>expenses</b> · expenses, with blue rate, payment method, installments</span>
+    <span><b>categories</b> · name, emoji, colour, utility flag</span>
+    <span><b>bills</b> · electricity, gas and water bills</span>
+    <span><b>list_items</b> · shopping and to-dos, who and when</span>
+    <span><b>recurring</b> · repeating expenses</span>
+    <span><b>merchant_rules</b> · what each merchant maps to</span>
+    <span><b>push_subs</b> · phones with reminders on</span>
+    <span><b>fx_blue</b> · rate per day</span>
+    <span><b>users</b> · the two accounts</span>
+    <span><b>sessions</b> · open sessions</span>
+    <span><b>settings</b> · VAPID key</span>
+  </div>
+  <div class="facts">
+    <div><b>No npm dependencies</b><p>node:http, node:sqlite, node:test and node:crypto; Chart.js is the only outside code, on the client.</p></div>
+    <div><b>Ordered migrations</b><p>Each schema change is appended and applied at startup, tracked by PRAGMA user_version.</p></div>
+    <div><b>Python in one place</b><p>Reading PDFs: its own venv with a pinned pypdf, because the Ubuntu package runs words together.</p></div>
+  </div>
+</div></section>
+</body>
+</html>

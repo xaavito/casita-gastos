@@ -85,6 +85,11 @@ Then it kept growing:
 
 ## Stack
 
+[![Architecture](docs/architecture.png)](docs/architecture.html)
+
+[The architecture page](docs/architecture.html) also walks through three flows: loading a card statement,
+a push reminder and signing in.
+
 Node 24+ with **no dependencies**: `node:http` for the server, `node:sqlite` for the database and
 `node:test` for the tests. The client is plain ES modules with Chart.js, served as a PWA.
 [CLAUDE.md](CLAUDE.md) describes the architecture, the data model and the deploy in detail.
