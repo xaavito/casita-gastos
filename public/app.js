@@ -336,7 +336,7 @@ function askPdfPassword(message, retry) {
 function importCard(st, after) {
   openSheet((el, close) => {
     el.classList.add('wide');
-    const v = { paid_by: state.me.email };
+    const v = { paid_by: st.payer ?? state.me.email };
     const cats = state.categories.filter(c => !c.archived && !c.service);
     const lines = st.lines.map(l => ({ ...l, include: !l.exists && !l.skip && l.amount != null }));
     const row = (l, i) => `<div class="cardline ${l.exists ? 'loaded' : ''}" data-i="${i}">
@@ -346,7 +346,7 @@ function importCard(st, after) {
       <select class="in small-in" data-cat ${l.exists ? 'disabled' : ''}>${cats.map(c => `<option value="${c.id}" ${c.id === l.category_id ? 'selected' : ''}>${c.emoji} ${esc(c.name)}</option>`).join('')}</select>
       ${l.amount == null ? `<input class="in small-in num" data-amt inputmode="decimal" placeholder="$ ?">` : `<b class="num">${money(l.amount, 2)}</b>`}</div>`;
     const totals = () => { const on = lines.filter(l => l.include && !l.exists); return [on.length, sum(on.map(l => +l.amount || 0))]; };
-    el.innerHTML = `<div class="row" style="margin-bottom:6px"><h2 class="grow">Resumen ${esc(st.bank)} · se debita el ${shortDate(st.due)}</h2><button class="link" id="x">Cerrar</button></div>
+    el.innerHTML = `<div class="row" style="margin-bottom:6px"><h2 class="grow">Resumen ${esc(st.bank.replace(/ (\d{4})$/, ' ····$1'))} · se debita el ${shortDate(st.due)}</h2><button class="link" id="x">Cerrar</button></div>
       <div class="small mute">Todo se carga con la fecha de débito, en el mes en que se paga. Lo que destildes queda recordado para el mes que viene, igual que la categoría y el detalle de cada comercio.</div>
       <label class="f">Quién pagó</label>
       <div class="seg" id="c-paid">${state.users.map(u => `<button type="button" data-email="${esc(u.email)}">${esc(u.name)}</button>`).join('')}</div>
@@ -373,7 +373,7 @@ function importCard(st, after) {
       if (pending.some(l => l.include && !l.amount)) return toast('Falta el monto en pesos de alguna línea en dólares', true);
       e.target.disabled = true;
       try {
-        const r = await api('/api/import/card', { method: 'POST', body: { paid_by: v.paid_by, lines: pending } });
+        const r = await api('/api/import/card', { method: 'POST', body: { paid_by: v.paid_by, bank: st.bank, lines: pending } });
         toast(r.created ? `Cargados ${r.created} gastos · ${money(r.total, 2)}` : 'Guardado'); close(); after?.();
       } catch (err) { toast(err.message, true); e.target.disabled = false; }
     };

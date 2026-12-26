@@ -12,7 +12,7 @@ const pushed = [];
 before(async () => {
   app = createApp({ dbPath: ':memory:', googleClientId: 'cid', users: USERS, devLogin: false, lanNoLogin: true, secureCookie: true, fx: false,
     billParser: ['node', '-e', `let b=[];process.stdin.on('data',c=>b.push(c)).on('end',()=>{const t=Buffer.concat(b).toString();
-      if(t.includes('Visa')){console.log(JSON.stringify({kind:'card',bank:'ICBC Visa',closing:'2027-03-19',due:'2027-04-02',lines:[
+      if(t.includes('Visa')){console.log(JSON.stringify({kind:'card',bank:'ICBC Visa 0000',closing:'2027-03-19',due:'2027-04-02',lines:[
         {date:'2027-03-02',voucher:'111111',detail:'CABIFY AR AB12CD34EF56',cuota:null,cuotas:null,amount:9000,usd:null},
         {date:'2026-10-02',voucher:'222222',detail:'MERPAGO*GOMERIASUR',cuota:5,cuotas:12,amount:50000.5,usd:null},
         {date:'2027-03-10',voucher:'000001',detail:'SEGUROSACME     000111222    -0',cuota:null,cuotas:null,amount:120000,usd:null},
@@ -326,6 +326,7 @@ test('a card statement: everything on the debit date, merchants remembered, skip
   const id = name => cats.find(c => c.name === name).id;
   const parse = async () => (await (await fetch(base + '/api/bills/parse', { method: 'POST', headers: { cookie, 'content-type': 'application/pdf' }, body: '%PDF Visa' })).json());
   const st = await parse();
+  assert.equal(st.payer, null, 'no payer remembered before the first load');
   assert.equal(st.kind, 'card');
   const [cabify, neum, seguro, cafe] = st.lines;
   assert.equal(cabify.merchant, 'CABIFY AR', 'trip id dropped');
@@ -337,13 +338,14 @@ test('a card statement: everything on the debit date, merchants remembered, skip
 
   const lines = st.lines.map(l => ({ ...l, include: l !== seguro, ...(l === cafe ? { category_id: id('Comida afuera / delivery'), note: 'Café' } : {}) }));
   assert.equal((await call('/api/import/card', { method: 'POST', cookie, body: { paid_by: 'x@test.com', lines } })).status, 400);
-  const r = await (await call('/api/import/card', { method: 'POST', cookie, body: { paid_by: 'a@test.com', lines } })).json();
+  const r = await (await call('/api/import/card', { method: 'POST', cookie, body: { paid_by: 'a@test.com', bank: st.bank, lines } })).json();
   assert.deepEqual(r, { created: 3, total: 64000.5 });
   assert.equal(db.prepare("SELECT note FROM expenses WHERE import_key = ?").get(neum.key).note, 'Gomeriasur · cuota 5/12');
   const plans = (await (await call('/api/summary', { cookie })).json()).cardPlans;
   assert.deepEqual(plans.map(p => [p.note, p.cuota, p.installments, p.per, p.date]), [['Gomeriasur', 5, 12, 50000.5, '2027-04-02']], 'only running installments, from the latest statement');
 
   const again = await parse();
+  assert.equal(again.payer, 'a@test.com', 'the card remembers who paid it');
   assert.ok(again.lines.filter(l => l.merchant !== seguro.merchant).every(l => l.exists));
   assert.equal(again.lines.find(l => l.merchant === seguro.merchant).skip, true);
   const f = again.lines.find(l => l.merchant === 'MERPAGO*CAFELUNA');

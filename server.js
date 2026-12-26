@@ -258,7 +258,8 @@ export function createApp(cfg = config) {
       return { key, merchant, detail: l.detail, date: st.due ?? st.closing, bought: l.date, cuota: l.cuota, cuotas: l.cuotas,
         amount, usd: l.usd, exists, ...suggest(merchant) };
     });
-    return { kind: 'card', bank: st.bank, closing: st.closing, due: st.due ?? st.closing, lines };
+    const payer = db.prepare('SELECT value FROM settings WHERE key = ?').get(`card_payer:${st.bank}`)?.value;
+    return { kind: 'card', bank: st.bank, closing: st.closing, due: st.due ?? st.closing, payer: allowed.has(payer) ? payer : null, lines };
   }
 
   const inTx = fn => { db.exec('BEGIN'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
@@ -421,7 +422,10 @@ export function createApp(cfg = config) {
       const paidBy = String(b.paid_by ?? '').toLowerCase();
       if (!allowed.has(paidBy)) throw fail(400, 'Quién pagó: usuario inválido');
       if (!Array.isArray(b.lines) || !b.lines.length || b.lines.length > 500) throw fail(400, 'No hay líneas');
+      const bank = String(b.bank ?? '').slice(0, 60);
       return inTx(() => {
+        /* whoever pays a card once is the default for its next statements */
+        if (bank) db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(`card_payer:${bank}`, paidBy);
         let created = 0, total = 0;
         for (const l of b.lines) {
           const merchant = String(l.merchant ?? '').slice(0, 80), note = String(l.note ?? '').trim().slice(0, 200);

@@ -87,6 +87,11 @@ home network ──HTTP──> nginx casa.lan :80 (LAN allow list) ──┘
   (exact merchant, then its first word, then keyword guesses) and an import key; `POST /api/import/card` loads the
   ticked lines with `method = 'credito'` and `import_key` (unique, so nothing loads twice) and saves every
   merchant's category, note and skip. Every line is dated on the statement's debit date (the first header date after the closing), so it counts in the month it is paid.
+  Formats: ICBC Visa and Banco Provincia Visa share the Prisma layout (`card()`; `BANKS` names the bank by a mark in
+  the text, and the card is `<bank> <last 4>` from "Tarjeta NNNN Total Consumos"). Banco Provincia Mastercard has its
+  own (`mastercard()`: dates like `28-Nov-25`, interest and taxes only in the summary block, identified by the
+  account's last 4). The card name prefixes every import key, which keeps each card's installments apart, and
+  `settings.card_payer:<card>` remembers who pays it.
   Card purchases default to Misc, never Casa: the keyword guesses must not map to Casa, and anything unknown goes
   to Misc. The user moves a merchant to Casa by hand, and the merchant rule remembers it.
 - `public/servicios.html` computes its KPIs and insight texts from `/api/services` on every load; rows typed by hand
