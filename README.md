@@ -1,11 +1,13 @@
 # casita-gastos
 
-Household expenses and utility bills for a couple, as an installable web app (PWA) for both phones.
-Each expense is logged with its category, who paid it and how, and the app shows where the money goes,
-who is putting in how much, and whether the basic cost of electricity, gas and water keeps going up.
+Household expenses, utility bills and shared lists for a couple, as an installable web app (PWA) for
+both phones. Each expense is logged with its category, who paid it and how, and the app shows where the
+money goes, who is putting in how much, and whether the basic cost of electricity, gas and water keeps
+going up. Most of it can be loaded without typing: bill and card statement PDFs are read on the server,
+monthly expenses add themselves, and the shopping list turns into an expense.
 
-Built for Argentina: amounts in pesos, the blue dollar rate stored on every expense, and bills from
-Edenor (electricity), Naturgy (gas) and AySA (water).
+Built for Argentina: amounts in pesos, the blue dollar rate stored on every expense, bills from Edenor
+(electricity), Naturgy (gas) and AySA (water), and ICBC Visa card statements.
 
 The screenshots use made-up data. [Before and after the redesign](docs/REDESIGN.md).
 
@@ -13,9 +15,13 @@ The screenshots use made-up data. [Before and after the redesign](docs/REDESIGN.
 | --- | --- | --- | --- |
 | ![Log](docs/screenshots/mobile-cargar.png) | ![Bill](docs/screenshots/mobile-factura.png) | ![List](docs/screenshots/mobile-gastos.png) | ![Delete](docs/screenshots/mobile-eliminar.png) |
 
-| Month summary | Year over year | Utility bills | Settings |
+| Month summary | Year over year | Utility bills | Shopping list |
 | --- | --- | --- | --- |
-| ![Month](docs/screenshots/mobile-resumen-mes.png) | ![Year](docs/screenshots/mobile-resumen-anio.png) | ![Bills](docs/screenshots/mobile-servicios.png) | ![Settings](docs/screenshots/mobile-ajustes.png) |
+| ![Month](docs/screenshots/mobile-resumen-mes.png) | ![Year](docs/screenshots/mobile-resumen-anio.png) | ![Bills](docs/screenshots/mobile-servicios.png) | ![Shopping](docs/screenshots/mobile-listas.png) |
+
+| To-do list | Settings: reminders and repeating expenses |
+| --- | --- |
+| ![To-do](docs/screenshots/mobile-tareas.png) | ![Settings](docs/screenshots/mobile-ajustes.png) |
 
 ![Desktop, year over year](docs/screenshots/desktop-resumen-anio.png)
 
@@ -41,6 +47,12 @@ Then it kept growing:
 4. **Better questions for the data**: month by month and year over year, filters by category and by
    person, who is putting in how much, payment methods and the installments still to come, and the
    blue dollar rate of every payment, because in Argentina pesos alone don't tell the whole story.
+5. **Beyond expenses**: shared shopping and to-do lists, where the bought items become one expense, and
+   push reminders at set hours with what is still pending, written on plain Web Push with no service in
+   between.
+6. **Less typing.** The PDF parsing from the start came back into the app: a bill PDF fills the form,
+   and a credit card statement becomes a list to review, with every merchant remembering its category
+   so the next month comes pre-filled. Rent, internet and subscriptions repeat themselves every month.
 
 ## Features
 

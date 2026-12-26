@@ -68,7 +68,10 @@ try {
   await click(['[data-mode="año"]']); await sleep(1200); await shot('mobile-resumen-anio');
   await click(['[data-mode="mes"]']); await sleep(600);
   await go('#/servicios'); await sleep(1500); await shot('mobile-servicios');
-  await go('#/ajustes'); await shot('mobile-ajustes');
+  await go('#/listas'); await sleep(600); await click(['[data-l="compras"]']); await sleep(800); await shot('mobile-listas');
+  await click(['[data-l="tareas"]']); await sleep(800); await js(`document.querySelector('details.donebox')?.setAttribute('open', '')`); await shot('mobile-tareas');
+  await click(['[data-l="compras"]']); await sleep(500);
+  await go('#/ajustes'); await sleep(800); await shot('mobile-ajustes');
   // desktop
   await view(1440, 1000, 1);
   await go('#/cargar'); await shot('desktop-cargar');
