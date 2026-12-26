@@ -50,22 +50,38 @@ export function createPush(db, { contact = 'https://github.com/xaavito/casita-ga
       headers: { authorization: vapidHeader(sub.endpoint), 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', ttl: '14400', urgency: 'normal' },
       body: encrypt(JSON.stringify(message), sub.p256dh, sub.auth),
     });
+    const who = `${sub.email} via ${new URL(sub.endpoint).host}`;
     /* gone: the phone unsubscribed or the app was uninstalled */
-    if (res.status === 404 || res.status === 410) db.prepare('DELETE FROM push_subs WHERE endpoint = ?').run(sub.endpoint);
-    else if (!res.ok) log.warn(`push ${res.status} ${new URL(sub.endpoint).host}`);
+    if (res.status === 404 || res.status === 410) {
+      db.prepare('DELETE FROM push_subs WHERE endpoint = ?').run(sub.endpoint);
+      log.warn(`push ${res.status} ${who}: subscription gone, removed`);
+    } else if (!res.ok) {
+      /* Apple and Google say why in the body, e.g. {"reason":"BadJwtToken"} */
+      const reason = (await res.text().catch(() => '')).slice(0, 300);
+      log.warn(`push ${res.status} ${who}: ${reason || res.statusText}`);
+    } else log.log(`push ${res.status} ${who}`);
     return res.status;
   }
 
-  const sendTo = (subs, message) => Promise.all(subs.map(s => send(s, message).catch(e => log.warn(`push failed: ${e.message}`))));
+  const sendTo = async (subs, message) => {
+    log.log(`push "${message.title}" to ${subs.length} device(s)`);
+    return Promise.all(subs.map(s => send(s, message).catch(e => {
+      log.warn(`push failed ${s.email} via ${new URL(s.endpoint).host}: ${e.message}${e.cause ? ` (${e.cause.code ?? e.cause.message})` : ''}`);
+    })));
+  };
   return {
     publicKey,
     subscribe(email, s) {
       if (!s || typeof s.endpoint !== 'string' || !/^https:\/\//.test(s.endpoint) || !s.keys?.p256dh || !s.keys?.auth) return false;
       db.prepare(`INSERT INTO push_subs (endpoint, email, p256dh, auth) VALUES (?, ?, ?, ?)
         ON CONFLICT(endpoint) DO UPDATE SET email = excluded.email, p256dh = excluded.p256dh, auth = excluded.auth`).run(s.endpoint, email, s.keys.p256dh, s.keys.auth);
+      log.log(`push subscribed ${email} via ${new URL(s.endpoint).host}`);
       return true;
     },
-    unsubscribe: endpoint => db.prepare('DELETE FROM push_subs WHERE endpoint = ?').run(String(endpoint ?? '')),
+    unsubscribe: endpoint => {
+      const { changes } = db.prepare('DELETE FROM push_subs WHERE endpoint = ?').run(String(endpoint ?? ''));
+      if (changes) log.log(`push unsubscribed a device via ${new URL(endpoint).host}`);
+    },
     toUser: (email, message) => sendTo(db.prepare('SELECT * FROM push_subs WHERE email = ?').all(email), message),
     toAll: message => sendTo(db.prepare('SELECT * FROM push_subs').all(), message),
   };

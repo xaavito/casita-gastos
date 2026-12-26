@@ -20,7 +20,7 @@ before(async () => {
       if(t.includes('Locked')&&process.env.PDF_PASSWORD!=='1234'){console.log(JSON.stringify({error:'locked',password:true}));process.exit(3)}
       if(!t.includes('Edenor')){console.log(JSON.stringify({error:'No parece una factura'}));process.exit(2)}
       console.log(JSON.stringify({service:'luz',number:'X1',total:45000,emision:'2027-02-01',desde:'2027-01-01',hasta:'2027-01-31',consumo:300,fijo:5000,variable:30000,tarifa:'R2'}))})`],
-    pushHours: [], pushFetch: async (url, init) => { pushed.push({ url, init }); return new Response(null, { status: url.includes('gone') ? 410 : 201 }); } });
+    log: { log() {}, warn() {} }, pushHours: [], pushFetch: async (url, init) => { pushed.push({ url, init }); return new Response(null, { status: url.includes('gone') ? 410 : 201 }); } });
   ({ server, db } = app);
   await new Promise(ok => server.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${server.address().port}`;

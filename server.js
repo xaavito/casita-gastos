@@ -36,12 +36,21 @@ export function createApp(cfg = config) {
   const fx = cfg.fx ? createFx(db) : null;
   if (fx) { fx.refreshSoon(); setInterval(() => fx.refreshSoon(), 6 * 3600_000).unref(); }
   const allowed = new Map(cfg.users.map(u => [u.email, u]));
-  const push = createPush(db, { fetchImpl: cfg.pushFetch });
-  const remind = () => { const m = listsDigest(db); return m ? push.toAll(m) : Promise.resolve([]); };
+  const log = cfg.log ?? console;
+  const push = createPush(db, { fetchImpl: cfg.pushFetch, log });
+  const remind = () => {
+    const m = listsDigest(db);
+    if (!m) { log.log('lists reminder: nothing pending, not sent'); return Promise.resolve([]); }
+    return push.toAll(m);
+  };
   let reminder = null;
   const scheduleReminder = () => {
-    if (!cfg.pushHours?.length) return;
-    reminder = setTimeout(() => { remind().finally(scheduleReminder); }, msUntilNext(cfg.pushHours));
+    if (!cfg.pushHours?.length) { log.log('lists reminder off (PUSH_HOURS empty)'); return; }
+    const wait = msUntilNext(cfg.pushHours);
+    log.log(`lists reminder: next at ${new Date(Date.now() + wait).toLocaleString('sv-SE')} (hours ${cfg.pushHours.join(',')})`);
+    reminder = setTimeout(() => {
+      remind().catch(e => log.warn(`lists reminder failed: ${e.message}`)).finally(scheduleReminder);
+    }, wait);
     reminder.unref();
   };
   scheduleReminder();
