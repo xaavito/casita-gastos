@@ -436,6 +436,9 @@ function editRecurring(r, after) {
 
 /* ---------- push notifications (Ajustes) ---------- */
 const pushKey = k => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+/* Errors that never reach the server otherwise, so they show in its log */
+const reportPush = (step, e) => api('/api/push/client-error', { method: 'POST', body: { step, error: `${e?.name ?? ''}: ${e?.message ?? e}`,
+  permission: window.Notification?.permission, standalone: matchMedia('(display-mode: standalone)').matches } }).catch(() => {});
 async function drawPush(box) {
   const hours = (await api('/api/push/key')).hours;
   const supported = 'serviceWorker' in navigator && 'PushManager' in window && window.isSecureContext;
@@ -455,10 +458,16 @@ async function drawPush(box) {
     try {
       if (await Notification.requestPermission() !== 'granted') return toast('Sin permiso no se pueden mandar avisos', true);
       const r = await navigator.serviceWorker.ready;
-      const s = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKey((await api('/api/push/key')).publicKey) });
+      const key = pushKey((await api('/api/push/key')).publicKey);
+      /* A leftover subscription, or a first try while the push service wakes up, makes Chrome answer "push service error" */
+      const subscribe = async () => { await (await r.pushManager.getSubscription())?.unsubscribe(); return r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); };
+      const s = await subscribe().catch(async e => { reportPush('subscribe, retrying', e); await new Promise(ok => setTimeout(ok, 1500)); return subscribe(); });
       await api('/api/push/subscribe', { method: 'POST', body: s.toJSON() });
       toast('Avisos activados'); drawPush(box);
-    } catch (e) { toast(e.message, true); }
+    } catch (e) {
+      reportPush('subscribe', e);
+      toast(e.name === 'AbortError' ? 'El celu no pudo registrarse para avisos. Revisá que Chrome tenga notificaciones permitidas y batería sin restricciones' : e.message, true);
+    }
   });
   box.querySelector('#p-off')?.addEventListener('click', async () => {
     await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(() => {});

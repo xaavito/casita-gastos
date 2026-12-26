@@ -258,6 +258,7 @@ test('push: the lists reminder reaches every phone, encrypted and signed, and de
   const sub = endpoint => ({ endpoint, keys: { p256dh: ua.getPublicKey().toString('base64url'), auth: auth.toString('base64url') } });
   assert.equal((await call('/api/push/subscribe', { method: 'POST', cookie: ana, body: { endpoint: 'http://x', keys: {} } })).status, 400);
   await call('/api/push/subscribe', { method: 'POST', cookie: ana, body: sub('https://push.example/ana') });
+  assert.equal((await call('/api/push/client-error', { method: 'POST', cookie: ana, body: { step: 'subscribe', error: 'AbortError: push service error' } })).status, 200);
   await call('/api/push/subscribe', { method: 'POST', cookie: beto, body: sub('https://push.example/gone') });
   db.exec("DELETE FROM list_items");
   await call('/api/items', { method: 'POST', cookie: ana, body: { list: 'compras', text: 'leche' } });

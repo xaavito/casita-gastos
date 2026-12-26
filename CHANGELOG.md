@@ -3,6 +3,11 @@
 Versions are git tags (`v0.1.0`, ...). The running version shows at the bottom of Ajustes and in `GET /api/config`.
 Earlier versions were tagged after the fact, on the commit that closed each stage.
 
+## 0.5.2 (2026-12-26)
+
+- fix: turning reminders on clears a leftover subscription and retries once, and a phone that still can't register says what to check
+- fix: errors a phone hits while turning reminders on are logged on the server, with the browser it uses
+
 ## 0.5.1 (2026-12-26)
 
 - docs: every screenshot and the architecture image regenerated from a demo database, with one script that redoes them all

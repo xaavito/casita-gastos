@@ -484,6 +484,11 @@ export function createApp(cfg = config) {
       return { ok: true };
     },
 
+    'POST /api/push/client-error': async (req, res, user) => {
+      const b = await readJson(req), cut = v => String(v ?? '').slice(0, 200);
+      log.warn(`push client error ${user.email} at ${cut(b.step)}: ${cut(b.error)} (permission ${cut(b.permission)}, standalone ${b.standalone === true}, ${cut(req.headers['user-agent'])})`);
+      return { ok: true };
+    },
     'POST /api/push/unsubscribe': async req => { push.unsubscribe((await readJson(req)).endpoint); return { ok: true }; },
 
     'POST /api/push/test': async (req, res, user) => {
