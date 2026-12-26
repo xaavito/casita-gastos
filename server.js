@@ -242,7 +242,8 @@ export function createApp(cfg = config) {
   }
   /* Installments still running on the latest statement of each card: what that statement says is left */
   function cardPlans() {
-    return db.prepare(`SELECT id, date, amount_cents / 100.0 per, category_id, note, paid_by FROM expenses e
+    return db.prepare(`SELECT id, date, amount_cents / 100.0 per, category_id, note, paid_by,
+      CASE WHEN import_key IS NOT NULL THEN substr(import_key, 1, instr(import_key, '|') - 1) END card FROM expenses e
       WHERE import_key IS NOT NULL AND date = (SELECT max(date) FROM expenses x
         WHERE x.import_key LIKE substr(e.import_key, 1, instr(e.import_key, '|')) || '%')`).all()
       .map(e => { const m = /^(.*) · cuota (\d+)\/(\d+)$/.exec(e.note ?? ''); return m && +m[2] < +m[3] && { ...e, note: m[1], cuota: +m[2], installments: +m[3] }; })
@@ -274,6 +275,7 @@ export function createApp(cfg = config) {
 
   const EXPENSE_SELECT = `SELECT e.id, e.date, e.amount_cents / 100.0 AS amount, e.category_id, e.note, e.paid_by,
     e.created_by, e.created_at, e.updated_at, e.details, e.blue, e.method, e.installments, e.recurring_id,
+    CASE WHEN e.import_key IS NOT NULL THEN substr(e.import_key, 1, instr(e.import_key, '|') - 1) END AS card,
     (SELECT group_concat(l.text, ', ') FROM list_items l WHERE l.expense_id = e.id) AS items FROM expenses e`;
 
   const LISTS = new Set(['compras', 'tareas']);
@@ -519,8 +521,9 @@ export function createApp(cfg = config) {
     },
 
     'GET /api/summary': () => ({
-      expenses: db.prepare(`SELECT substr(date, 1, 7) month, category_id, paid_by, method, sum(amount_cents) / 100.0 total, count(*) n
-        FROM expenses GROUP BY 1, 2, 3, 4 ORDER BY 1`).all(),
+      expenses: db.prepare(`SELECT substr(date, 1, 7) month, category_id, paid_by, method,
+        CASE WHEN import_key IS NOT NULL THEN substr(import_key, 1, instr(import_key, '|') - 1) END card, sum(amount_cents) / 100.0 total, count(*) n
+        FROM expenses GROUP BY 1, 2, 3, 4, 5 ORDER BY 1`).all(),
       installments: db.prepare(`SELECT id, date, amount_cents / 100.0 amount, installments, category_id, note, paid_by
         FROM expenses WHERE installments > 1 ORDER BY date`).all(),
       cardPlans: cardPlans(),

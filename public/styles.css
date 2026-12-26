@@ -187,3 +187,4 @@ iframe.services { width: 100%; border: 0; height: calc(100vh - 150px); display: 
 .sheet.wide { max-width: 940px }
 @media (min-width: 700px) { .cardline { grid-template-columns: auto 1fr 210px 120px } .cardline > input[type=checkbox] { grid-row: auto }
   .cardline select, .cardline > b, .cardline [data-amt] { grid-column: auto; max-width: none; margin: 0 } .cardline > b { text-align: right } }
+select.chip { font: inherit; font-size: 14px; color: var(--ink); max-width: 100%; min-height: 36px }

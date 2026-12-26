@@ -3,6 +3,17 @@ import { parseAmount } from './lib.js';
 const $app = document.getElementById('app');
 const MONTHS = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
 const METHODS = { efectivo: ['💵', 'Efectivo'], debito: ['💳', 'Débito'], credito: ['💳', 'Crédito'], transferencia: ['🏦', 'Transferencia'], mercadopago: ['📱', 'Mercado Pago'] };
+/* Payment filter: a method ('m:efectivo'), every credit card ('tarjetas') or one statement card ('card:ICBC Visa 1234') */
+const cardName = c => c.replace(/ (\d{4})$/, ' ····$1');
+const payMatch = (f, e) => !f || (f === 'tarjetas' ? e.method === 'credito' : f.startsWith('card:') ? e.card === f.slice(5) : (e.method ?? 'sin') === f.slice(2));
+const payOptions = rows => {
+  const methods = new Set(rows.map(e => e.method ?? 'sin')), cards = [...new Set(rows.map(e => e.card).filter(Boolean))].sort();
+  return [...Object.entries(METHODS).filter(([k]) => methods.has(k)).flatMap(([k, [icon, name]]) => k === 'credito'
+      ? [['tarjetas', `${icon} ${cards.length ? 'Todas las tarjetas' : name}`], ...cards.map(c => ['card:' + c, `${icon} ${cardName(c)}`])]
+      : [['m:' + k, `${icon} ${name}`]]),
+    ...(methods.has('sin') ? [['m:sin', 'Sin dato']] : [])];
+};
+const payLabel = f => f === 'tarjetas' ? '💳 Todas las tarjetas' : f.startsWith('card:') ? `💳 ${cardName(f.slice(5))}` : f === 'm:sin' ? 'Sin dato' : METHODS[f.slice(2)].join(' ');
 const methodLabel = e => e.method ? `${METHODS[e.method][1]}${e.installments > 1 ? ` en ${e.installments} cuotas` : ''}` : '';
 const SERVICE = { luz: { name: 'Luz', color: '#f28e2b' }, gas: { name: 'Gas', color: '#4e79a7' }, agua: { name: 'Agua', color: '#499894' } };
 
@@ -295,7 +306,7 @@ function itemHtml(e) {
   return `<button class="item" data-id="${e.id}">
     <span class="emo" style="background:${c.color}1f">${c.emoji}</span>
     <span class="grow"><div class="t">${esc(e.note || c.name)}</div>
-      <div class="s">${e.items ? '🛒 ' : ''}${e.recurring_id ? '🔁 ' : ''}${esc(c.name)}${e.details ? ` · ${shortDate(e.details.desde)} → ${shortDate(e.details.hasta)}` : ''} · pagó ${esc(userName(e.paid_by))}${e.method ? ` · ${METHODS[e.method][0]} ${esc(methodLabel(e))}` : ''}</div></span>
+      <div class="s">${e.items ? '🛒 ' : ''}${e.recurring_id ? '🔁 ' : ''}${esc(c.name)}${e.details ? ` · ${shortDate(e.details.desde)} → ${shortDate(e.details.hasta)}` : ''} · pagó ${esc(userName(e.paid_by))}${e.method ? ` · ${METHODS[e.method][0]} ${esc(e.card ? cardName(e.card) : methodLabel(e))}` : ''}</div></span>
     <span class="num amt"><b>${money(e.amount, 2)}</b>${e.blue ? `<small>US$ ${(e.amount / e.blue).toLocaleString('es-AR', { maximumFractionDigits: 0 })} · blue ${money(e.blue)}</small>` : ''}</span></button>`;
 }
 
@@ -512,9 +523,10 @@ function points(s) {
   const out = [];
   for (const r of s.expenses) {
     const sv = cat(r.category_id).service, key = sv ? 's' + sv : 'c' + r.category_id;
-    if (keep(key) && (!f.payer || r.paid_by === f.payer)) out.push({ month: r.month, key, total: r.total, paid_by: r.paid_by, method: r.method ?? 'sin' });
+    if (keep(key) && (!f.payer || r.paid_by === f.payer) && payMatch(f.pay, r)) out.push({ month: r.month, key, total: r.total, paid_by: r.paid_by, method: r.method ?? 'sin' });
   }
-  for (const b of s.bills) {
+  /* bills typed from the dashboard have no payment method */
+  if (!f.pay) for (const b of s.bills) {
     const key = 's' + b.service;
     if (keep(key) && (!f.payer || b.paid_by === f.payer)) out.push({ month: b.month, key, total: b.total, paid_by: b.paid_by });
   }
@@ -552,14 +564,16 @@ function filtersBar(el, s, onChange) {
     <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
       <button class="chip ${f.keys ? 'set' : ''}" id="r-cats">🏷️ ${esc(catLabel)} ▾</button>
       <span class="seg small-seg" id="r-payer"><button data-p="">Los dos</button>${state.users.map(u => `<button data-p="${esc(u.email)}">${esc(u.name)}</button>`).join('')}</span>
-      ${f.keys || f.payer ? '<button class="link small" id="r-clear">Limpiar</button>' : ''}
+      <select class="chip ${f.pay ? 'set' : ''}" id="r-pay" aria-label="Medio de pago"><option value="">💳 Cualquier medio</option>${payOptions(s.expenses).map(([k, l]) => `<option value="${esc(k)}" ${f.pay === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      ${f.keys || f.payer || f.pay ? '<button class="link small" id="r-clear">Limpiar</button>' : ''}
     </div>
 `;
   el.querySelectorAll('[data-mode]').forEach(b => { b.classList.toggle('on', b.dataset.mode === f.mode);
     b.onclick = () => { f.mode = b.dataset.mode; saveFilters(); onChange(); }; });
   el.querySelectorAll('[data-p]').forEach(b => { b.classList.toggle('on', b.dataset.p === (f.payer ?? ''));
     b.onclick = () => { f.payer = b.dataset.p || null; saveFilters(); onChange(); }; });
-  el.querySelector('#r-clear')?.addEventListener('click', () => { f.keys = null; f.payer = null; saveFilters(); onChange(); });
+  el.querySelector('#r-clear')?.addEventListener('click', () => { f.keys = null; f.payer = null; f.pay = null; saveFilters(); onChange(); });
+  el.querySelector('#r-pay').onchange = e => { f.pay = e.target.value || null; saveFilters(); onChange(); };
   el.querySelector('#r-cats').onclick = () => pickSeries(s, onChange);
 }
 
@@ -606,7 +620,7 @@ function payerCard(pts, months, labels) {
   return `<div class="card"><h2>Quién va poniendo</h2>
     ${all ? `${payers.map(p => `<div class="row small" style="margin-top:8px"><span class="grow"><b>${esc(p.name)}</b></span><span class="num">${money(p.total)} · ${((p.total / all) * 100).toFixed(0)}%</span></div>
       <div class="bar"><i style="width:${(p.total / all) * 100}%;background:${p.color}"></i></div>`).join('')}
-    ${state.filters.payer ? '' : `<p class="small" style="margin:12px 0 0">${Math.abs(balance) < 1 ? 'Están parejos.' :
+    ${state.filters.payer || state.filters.pay ? '' : `<p class="small" style="margin:12px 0 0">${Math.abs(balance) < 1 ? 'Están parejos.' :
       `Si van a mitades, <b>${esc((balance > 0 ? b : a).name)}</b> le debe <b>${money(Math.abs(balance))}</b> a ${esc((balance > 0 ? a : b).name)}.`}</p>`}
     <div class="grid2" style="margin-top:12px">${payers.map(p => `<div><div class="small mute">En qué puso ${esc(p.name)}</div>${top(p) || '<div class="small mute">—</div>'}</div>`).join('')}</div>`
     : '<div class="empty">Nada cargado en el período</div>'}
@@ -638,7 +652,8 @@ function methodCard(cur) {
 /* First installment is charged the month after the purchase */
 function installmentsCard(s) {
   const now = today().slice(0, 7), next = Array.from({ length: 6 }, (_, i) => addMonths(now, i));
-  const f = state.filters, keep = i => (!f.payer || i.paid_by === f.payer) && (!f.keys || f.keys.includes('c' + i.category_id));
+  const f = state.filters, keep = i => (!f.payer || i.paid_by === f.payer) && (!f.keys || f.keys.includes('c' + i.category_id))
+    && payMatch(f.pay, { method: 'credito', card: i.card ?? null });
   const plans = s.installments.filter(keep).map(i => {
     const first = addMonths(i.date.slice(0, 7), 1), last = addMonths(first, i.installments - 1);
     const paid = Math.max(0, Math.min(i.installments, monthsBetween(first, now)));
@@ -855,21 +870,26 @@ const VIEWS = {
 
   async gastos(view) {
     const list = await api(`/api/expenses?month=${state.month}`);
-    let filter = null;
+    let filter = null, pay = null;
     const draw = () => {
-      const shown = filter ? list.filter(e => e.category_id === filter) : list;
+      const shown = list.filter(e => (!filter || e.category_id === filter) && payMatch(pay, e));
+      const pays = payOptions(list);
       const used = [...new Set(list.map(e => e.category_id))].map(cat).sort((a, b) => a.name.localeCompare(b.name));
       const byDay = Map.groupBy(shown, e => e.date);
       view.innerHTML = `
-        <div class="card"><div class="mute small">${filter ? esc(cat(filter).name) + ' · ' : ''}${monthLabel(state.month)}</div>
+        <div class="card"><div class="mute small">${filter ? esc(cat(filter).name) + ' · ' : ''}${pay ? esc(payLabel(pay)) + ' · ' : ''}${monthLabel(state.month)}</div>
           <div class="big">${money(sum(shown.map(e => e.amount)), 2)}</div>
           <div class="mute small">${shown.length} gastos${shown.length ? ' · tocá uno para editarlo o eliminarlo' : ''}</div></div>
         ${used.length > 1 ? `<div class="chips" style="margin:4px 0 6px">
           <button class="chip ${!filter ? 'on' : ''}" data-f="">Todas</button>
           ${used.map(c => `<button class="chip ${filter === c.id ? 'on' : ''}" style="--c:${c.color}" data-f="${c.id}">${c.emoji} ${esc(c.name)}</button>`).join('')}</div>` : ''}
+        ${pays.length > 1 ? `<div class="small mute" style="margin:8px 2px 6px">Medio de pago</div><div class="chips" style="margin:0 0 6px">
+          <button class="chip ${!pay ? 'on' : ''}" data-pay="">Cualquier medio</button>
+          ${pays.map(([k, l]) => `<button class="chip ${pay === k ? 'on' : ''}" data-pay="${esc(k)}">${esc(l)}</button>`).join('')}</div>` : ''}
         ${shown.length ? [...byDay].map(([d, es]) => `<div class="day"><span>${dayLabel(d)}</span><span class="num">${money(sum(es.map(e => e.amount)), 2)}</span></div>${es.map(itemHtml).join('')}`).join('')
           : `<div class="empty">No hay gastos en ${monthLabel(state.month)}.<br><br><a href="#/cargar">Cargar uno</a></div>`}`;
       view.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filter = b.dataset.f ? +b.dataset.f : null; draw(); });
+      view.querySelectorAll('[data-pay]').forEach(b => b.onclick = () => { pay = b.dataset.pay || null; draw(); });
       view.querySelectorAll('.item').forEach(b => b.onclick = () => editExpense(list.find(x => x.id === +b.dataset.id), route));
     };
     draw();

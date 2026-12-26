@@ -341,6 +341,10 @@ test('a card statement: everything on the debit date, merchants remembered, skip
   const r = await (await call('/api/import/card', { method: 'POST', cookie, body: { paid_by: 'a@test.com', bank: st.bank, lines } })).json();
   assert.deepEqual(r, { created: 3, total: 64000.5 });
   assert.equal(db.prepare("SELECT note FROM expenses WHERE import_key = ?").get(neum.key).note, 'Gomeriasur · cuota 5/12');
+  const month = await (await call('/api/expenses?month=2027-04', { cookie })).json();
+  assert.equal(month.filter(e => e.card === 'ICBC Visa 0000').length, r.created, 'imported expenses carry their card');
+  const sum = await (await call('/api/summary', { cookie })).json();
+  assert.ok(sum.expenses.some(r => r.card === 'ICBC Visa 0000' && r.method === 'credito'));
   const plans = (await (await call('/api/summary', { cookie })).json()).cardPlans;
   assert.deepEqual(plans.map(p => [p.note, p.cuota, p.installments, p.per, p.date]), [['Gomeriasur', 5, 12, 50000.5, '2027-04-02']], 'only running installments, from the latest statement');
 
