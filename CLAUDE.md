@@ -112,6 +112,12 @@ home network ──HTTP──> nginx casa.lan :80 (LAN allow list) ──┘
 - `cp .env.example .env`, then `npm run dev` (watch mode) → http://127.0.0.1:8796. Locally you are always on "LAN".
 - `npm test`: API tests against an in-memory DB.
 
+## Versions
+
+- Every change bumps `version` in `package.json` and adds a line to `CHANGELOG.md` (what changes for the user, one
+  line each): a fix bumps the patch, a feature the minor. Tag the commit `vX.Y.Z`. Ajustes shows the running version
+  (from `GET /api/config`), so the phones tell which one is deployed.
+
 ## Deploy
 
 - `deploy/deploy.sh [ssh-host]` rsyncs to `/opt/casa` and installs `deploy/casa.service` (systemd, user `casa`, data

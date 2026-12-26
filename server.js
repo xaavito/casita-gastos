@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { extname, join, normalize, resolve } from 'node:path';
@@ -9,6 +10,7 @@ import { createPush, listsDigest, msUntilNext } from './push.js';
 
 const ROOT = resolve(import.meta.dirname);
 const PUBLIC = join(ROOT, 'public');
+const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const config = {
   port: Number(process.env.PORT ?? 8791),
   host: process.env.HOST ?? '127.0.0.1',
@@ -308,6 +310,7 @@ export function createApp(cfg = config) {
 
   const routes = {
     'GET /api/config': req => ({
+      version: VERSION,
       googleClientId: cfg.googleClientId,
       localLogin: localLogin(req),
       users: localLogin(req) ? cfg.users : undefined,
@@ -602,7 +605,7 @@ export function createApp(cfg = config) {
 if (import.meta.main) {
   const { server } = createApp();
   server.listen(config.port, config.host, () => {
-    console.log(`casa listening on http://${config.host}:${config.port}`);
+    console.log(`casa ${VERSION} listening on http://${config.host}:${config.port}`);
     if (config.devLogin) console.log('DEV_LOGIN on: login without Google is enabled');
     if (!config.users.length) console.warn('ALLOWED_USERS is empty: nobody can log in');
   });

@@ -1,0 +1,41 @@
+# Changelog
+
+Versions are git tags (`v0.1.0`, ...). The running version shows at the bottom of Ajustes and in `GET /api/config`.
+Earlier versions were tagged after the fact, on the commit that closed each stage.
+
+## 0.5.0 (2026-12-26)
+
+- feat: the deployed version shows at the bottom of Ajustes
+- chore: this changelog, with the earlier stages tagged after the fact
+
+## 0.4.1 (2026-12-26)
+
+- fix: push reminders are logged on the server: the next scheduled time, every send with its status, and the reason when Apple or Google refuse one
+
+## 0.4.0 (2026-12-25)
+
+- feat: filter expenses and the summary by payment method or by card
+
+## 0.3.0 (2026-12-25)
+
+- feat: import card statements from the PDF, with each merchant's category, note and skip remembered for next time
+- feat: card statement lines count on the debit date, in the month they are paid
+- feat: upcoming installments include what the latest statement says is left
+- feat: password-protected PDFs: empty-password ones open on their own, otherwise the app asks for the password
+- feat: Banco Provincia Visa and Mastercard statements; cards told apart by their last digits, and the payer remembered per card
+- fix: two debits from the same company stay apart (policy and account numbers kept in the merchant)
+- fix: card purchases that match no category go to Misc, never Casa
+
+## 0.2.0 (2026-12-25)
+
+- feat: repeating expenses: mark an expense as monthly and it loads itself on the same day every month
+- feat: push reminders at 10, 13 and 18 h with what is left on the shopping and to-do lists
+- feat: load a utility bill from its PDF; the app flags a bill that is already loaded
+- fix: bill PDFs are read with a pinned pypdf, since the server's version dropped the spaces between words
+
+## 0.1.0 (2026-12-24)
+
+- feat: household expenses and utility bills, shared by both phones as an installable app, with Google login
+- feat: monthly and yearly summary by category and by payer, and a page for electricity, gas and water
+- feat: shared shopping and to-do lists; bought items are billed together as one expense
+- feat: redesign with a new palette, the Inter font and new charts

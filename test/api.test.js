@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../server.js';
@@ -38,6 +39,7 @@ const login = async (email = 'a@test.com', headers = {}) => {
 
 test('LAN request gets the user picker, Cloudflare and public clients do not', async () => {
   assert.equal((await (await call('/api/config')).json()).localLogin, true);
+  assert.equal((await (await call('/api/config')).json()).version, JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version);
   assert.equal((await (await call('/api/config', { headers: { 'x-real-ip': '192.168.1.20' } })).json()).localLogin, true);
   assert.equal((await (await call('/api/config', { headers: { 'cf-connecting-ip': '1.2.3.4' } })).json()).localLogin, false);
   assert.equal((await (await call('/api/config', { headers: { 'x-real-ip': '8.8.8.8' } })).json()).localLogin, false);

@@ -923,7 +923,8 @@ const VIEWS = {
         <div class="card"><div class="row" style="margin-bottom:6px"><h2 class="grow" style="margin:0">Categorías</h2>
           <button class="link" id="newcat">+ Nueva</button></div>
           ${categoryItems()}</div>
-        <p class="small mute" style="text-align:center">Casa · ${state.users.map(u => esc(u.name)).join(' y ')}</p>`;
+        <p class="small mute" style="text-align:center">Casa · ${state.users.map(u => esc(u.name)).join(' y ')}</p>
+        ${state.version ? `<p class="mute" style="text-align:center;font-size:11px;opacity:.6;margin-top:-8px">v${esc(state.version)}</p>` : ''}`;
       view.querySelector('#logout').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); state.me = null; location.hash = ''; renderLogin(); };
       view.querySelector('#newcat').onclick = () => editCategory(null, draw);
       view.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => editCategory(state.categories.find(c => c.id === +b.dataset.cat), draw));
@@ -949,7 +950,7 @@ Chart.defaults.plugins.tooltip.cornerRadius = 8;
 async function boot() {
   try { state.me ??= await api('/api/me'); }
   catch { return; }
-  [state.users, state.categories] = await Promise.all([api('/api/users'), api('/api/categories')]);
+  [state.users, state.categories, { version: state.version }] = await Promise.all([api('/api/users'), api('/api/categories'), api('/api/config')]);
   route();
 }
 window.addEventListener('hashchange', route);
