@@ -3,6 +3,11 @@
 Versions are git tags (`v0.1.0`, ...). The running version shows at the bottom of Ajustes and in `GET /api/config`.
 Earlier versions were tagged after the fact, on the commit that closed each stage.
 
+## 0.5.1 (2026-12-26)
+
+- docs: every screenshot and the architecture image regenerated from a demo database, with one script that redoes them all
+- docs: README up to date with card statements, filters and versions; the old before-and-after redesign page removed
+
 ## 0.5.0 (2026-12-26)
 
 - feat: the deployed version shows at the bottom of Ajustes

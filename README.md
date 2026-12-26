@@ -7,9 +7,11 @@ going up. Most of it can be loaded without typing: bill and card statement PDFs 
 monthly expenses add themselves, and the shopping list turns into an expense.
 
 Built for Argentina: amounts in pesos, the blue dollar rate stored on every expense, bills from Edenor
-(electricity), Naturgy (gas) and AySA (water), and ICBC Visa card statements.
+(electricity), Naturgy (gas) and AySA (water), and card statements from ICBC Visa and Banco Provincia Visa and
+Mastercard.
 
-The screenshots use made-up data. [Before and after the redesign](docs/REDESIGN.md).
+The screenshots use made-up data from a demo database; `scripts/screenshots.sh` regenerates all of them. The version
+running shows at the bottom of Settings, and [CHANGELOG.md](CHANGELOG.md) lists what each one added.
 
 | Log an expense | Utility bill details | Expenses of the month | Delete with confirmation |
 | --- | --- | --- | --- |
@@ -70,11 +72,13 @@ Then it kept growing:
   short months, catching up if the server was off). Amount, day and pause are managed in Settings.
 - **Bill PDFs**: drop an Edenor, Naturgy or AySA PDF on the form (or pick it on the phone) and the amount,
   period, consumption and charges are filled in, with a warning if that bill is already loaded.
-- **Card statements**: drop the PDF (ICBC Visa so far) and review every line before loading it.
+- **Card statements**: drop the PDF (ICBC Visa, Banco Provincia Visa and Mastercard) and review every line before
+  loading it. Cards are told apart by their last digits and remember who pays them.
   Everything counts on the day the statement is debited, merchants remember their category and note,
   lines left out stay unticked next month, and a statement loaded twice adds nothing.
 - **Push reminders** at 10, 13 and 18 h with what is left on both lists, through standard Web Push
   (VAPID, encrypted payloads, no third-party service). On iPhone the app has to be installed first.
+- **Filters by payment method or by card** on the expenses list and the summary.
 - **Summary**, month by month or year over year, filterable by category and by person:
   totals against the previous month and year, who put in how much and the 50/50 balance,
   breakdown by category and by payment method, 12-month and per-year charts.
@@ -101,6 +105,7 @@ cp .env.example .env     # set ALLOWED_USERS; LAN_NO_LOGIN=1 skips Google locall
 npm run dev              # http://localhost:8796
 npm run seed-fake        # optional: random test expenses
 npm test
+scripts/screenshots.sh   # regenerate the screenshots and the architecture image
 ```
 
 Bills parsed from the PDFs (see `scripts/import-bills.js`) are loaded with
