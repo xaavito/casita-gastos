@@ -79,6 +79,9 @@ home network ──HTTP──> nginx casa.lan :80 (LAN allow list) ──┘
   in `settings`; phones subscribe from Ajustes into `push_subs` (dropped on 404/410). At `PUSH_HOURS` (default
   10,13,18, server local time; empty turns it off) `listsDigest` goes to every subscription if something is
   pending. Needs a secure context, so it works on the https hostname, not on casa.lan.
+  The journal (`journalctl -u casa`) shows the next scheduled time, every send with its status and Apple's or
+  Google's reason when they refuse one. A 201 that never shows on the phone is the phone's permission, not the server.
+  The test button in Ajustes only appears when that browser holds a subscription: a reinstalled PWA loses it.
 - Bill PDFs: `POST /api/bills/parse` (body `application/pdf`, up to 15 MB) pipes the file to
   `scripts/parse_bill.py` (pypdf pinned in `scripts/requirements.txt`, in the `/opt/casa-py` venv the deploy keeps; `BILL_PYTHON` points at it), which returns the form fields; the
   response flags a bill already loaded (same number, or same service and period).
