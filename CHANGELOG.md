@@ -3,6 +3,10 @@
 Versions are git tags (`v0.1.0`, ...). The running version shows at the bottom of Ajustes and in `GET /api/config`.
 Earlier versions were tagged after the fact, on the commit that closed each stage.
 
+## 0.5.3 (2026-12-26)
+
+- fix: a new version reaches the phones on the next open, instead of up to 4 hours later from the browser cache
+
 ## 0.5.2 (2026-12-26)
 
 - fix: turning reminders on clears a leftover subscription and retries once, and a phone that still can't register says what to check
