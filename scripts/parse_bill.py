@@ -6,6 +6,7 @@ Same patterns as the analysis that started the app (raw.json / import-bills.js).
 requirements.txt: older versions drop spaces between words and the patterns miss. Exit 2 with {"error": ...} when the bill is not recognized.
 """
 import io
+import os
 import json
 import re
 import sys
@@ -97,8 +98,16 @@ def card(t):
     return dict(kind='card', bank='ICBC Visa', closing=closing, due=due, lines=lines)
 
 
-def parse(pdf_bytes):
-    text = "\n\f\n".join((p.extract_text() or "") for p in pypdf.PdfReader(io.BytesIO(pdf_bytes)).pages)
+class NeedsPassword(Exception):
+    pass
+
+
+def parse(pdf_bytes, password=''):
+    reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
+    # bank statements are often encrypted with an empty user password; some ask for one (usually the ID number)
+    if reader.is_encrypted and not reader.decrypt(password):
+        raise NeedsPassword()
+    text = "\n\f\n".join((p.extract_text() or "") for p in reader.pages)
     low = text.lower()
     if 'total consumos' in low and 'visa' in low:
         return card(text)
@@ -111,8 +120,11 @@ def parse(pdf_bytes):
 
 if __name__ == '__main__':
     try:
-        bill = parse(sys.stdin.buffer.read())
+        bill = parse(sys.stdin.buffer.read(), os.environ.get('PDF_PASSWORD', ''))
         err = 'No parece una factura de Edenor, Naturgy o AySA ni un resumen de tarjeta Visa'
+    except NeedsPassword:
+        print(json.dumps({'error': 'El PDF tiene contraseña' if not os.environ.get('PDF_PASSWORD') else 'La contraseña no es correcta', 'password': True}, ensure_ascii=False))
+        sys.exit(3)
     except Exception as e:  # damaged or encrypted PDF
         bill, err = None, f'No se pudo leer el PDF: {e}'
     if not bill:

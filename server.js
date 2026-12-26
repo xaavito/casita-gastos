@@ -70,16 +70,17 @@ export function createApp(cfg = config) {
   }
 
   /* scripts/parse_bill.py: PDF on stdin, form fields as JSON on stdout */
-  function parseBillPdf(pdf) {
+  function parseBillPdf(pdf, password = '') {
     return new Promise((ok, ko) => {
       const [cmd, ...args] = cfg.billParser ?? config.billParser;
-      const p = spawn(cmd, args, { timeout: 30000 });
+      /* the password goes through the environment, never argv, so it does not show in ps */
+      const p = spawn(cmd, args, { timeout: 30000, env: { ...process.env, PDF_PASSWORD: password } });
       let out = '';
       p.stdout.on('data', c => { out += c; });
       p.on('error', () => ko(fail(500, 'No se pudo leer la factura en el server')));
       p.on('close', code => {
         let r; try { r = JSON.parse(out); } catch { return ko(fail(500, 'No se pudo leer la factura en el server')); }
-        return code === 0 ? ok(r) : ko(fail(422, r.error ?? 'No se pudo leer la factura'));
+        return code === 0 ? ok(r) : ko(Object.assign(fail(422, r.error ?? 'No se pudo leer la factura'), { password: Boolean(r.password) }));
       });
       p.stdin.on('error', () => {});
       p.stdin.end(pdf);
@@ -403,7 +404,9 @@ export function createApp(cfg = config) {
     /* Reads a bill PDF and says whether it was already loaded (same number, or same service and period).
        A card statement comes back as its lines, each with a suggestion and whether it is already loaded. */
     'POST /api/bills/parse': async req => {
-      const bill = await parseBillPdf(await readPdf(req));
+      let password = '';
+      try { password = decodeURIComponent(req.headers['x-pdf-password'] ?? ''); } catch { throw fail(400, 'Contraseña inválida'); }
+      const bill = await parseBillPdf(await readPdf(req), password.slice(0, 100));
       if (bill.kind === 'card') return cardLines(bill);
       const loaded = db.prepare(`SELECT 1 FROM bills WHERE service = ? AND number = ? UNION ALL
         SELECT 1 FROM expenses e JOIN categories c ON c.id = e.category_id
@@ -572,7 +575,7 @@ export function createApp(cfg = config) {
       if (!res.headersSent) json(res, 200, out);
     } catch (e) {
       if (!e.status) console.error(e);
-      if (!res.headersSent) json(res, e.status ?? 500, { error: e.status ? e.message : 'Error interno' });
+      if (!res.headersSent) json(res, e.status ?? 500, { error: e.status ? e.message : 'Error interno', ...(e.password ? { password: true } : {}) });
     }
   });
   runRecurring();

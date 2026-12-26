@@ -17,6 +17,7 @@ before(async () => {
         {date:'2026-10-02',voucher:'222222',detail:'MERPAGO*GOMERIASUR',cuota:5,cuotas:12,amount:50000.5,usd:null},
         {date:'2027-03-10',voucher:'000001',detail:'SEGUROSACME     000111222    -0',cuota:null,cuotas:null,amount:120000,usd:null},
         {date:'2027-03-12',voucher:'333333',detail:'MERPAGO*CAFELUNA',cuota:null,cuotas:null,amount:5000,usd:null}]}));return}
+      if(t.includes('Locked')&&process.env.PDF_PASSWORD!=='1234'){console.log(JSON.stringify({error:'locked',password:true}));process.exit(3)}
       if(!t.includes('Edenor')){console.log(JSON.stringify({error:'No parece una factura'}));process.exit(2)}
       console.log(JSON.stringify({service:'luz',number:'X1',total:45000,emision:'2027-02-01',desde:'2027-01-01',hasta:'2027-01-31',consumo:300,fijo:5000,variable:30000,tarifa:'R2'}))})`],
     pushHours: [], pushFetch: async (url, init) => { pushed.push({ url, init }); return new Response(null, { status: url.includes('gone') ? 410 : 201 }); } });
@@ -289,6 +290,18 @@ test('reminder hours: next of 10, 13 and 18 local', () => {
   assert.equal(msUntilNext([10, 13, 18], at(9, 30)), 30 * 60000);
   assert.equal(msUntilNext([10, 13, 18], at(13, 0)), 5 * 3600000);
   assert.equal(msUntilNext([10, 13, 18], at(19, 0)), 15 * 3600000);
+});
+
+test('a PDF with a password asks for it, and the password reaches the parser only through the environment', async () => {
+  const { cookie } = await login();
+  const pdf = headers => fetch(base + '/api/bills/parse', { method: 'POST', headers: { cookie, 'content-type': 'application/pdf', ...headers }, body: '%PDF Locked Edenor' });
+  const r = await pdf({});
+  assert.equal(r.status, 422);
+  assert.equal((await r.json()).password, true);
+  assert.equal((await (await pdf({ 'x-pdf-password': '999' })).json()).password, true);
+  const ok = await pdf({ 'x-pdf-password': encodeURIComponent('1234') });
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).service, 'luz');
 });
 
 test('a bill PDF is read on the server and flagged when that period is already loaded', async () => {

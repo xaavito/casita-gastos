@@ -208,13 +208,15 @@ function expenseForm(el, exp, onSaved, preset = null) {
   drawCats(); drawBill();
   /* Bill PDF: the server reads it and the form is filled for review */
   const pdfBox = el.querySelector('#f-pdf');
-  const readPdf = async file => {
+  const readPdf = async (file, password = '') => {
     if (!file) return;
     if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) return toast('Tiene que ser un PDF', true);
     pdfBox.classList.add('busy');
     try {
-      const r = await fetch('/api/bills/parse', { method: 'POST', headers: { 'content-type': 'application/pdf' }, body: file });
+      const r = await fetch('/api/bills/parse', { method: 'POST', body: file,
+        headers: { 'content-type': 'application/pdf', ...(password ? { 'x-pdf-password': encodeURIComponent(password) } : {}) } });
       const b = await r.json();
+      if (b.password) return askPdfPassword(b.error, pw => readPdf(file, pw));
       if (!r.ok) throw new Error(b.error ?? 'No se pudo leer la factura');
       if (b.kind === 'card') return importCard(b, () => onSaved?.(null));
       const c = state.categories.find(x => x.service === b.service && !x.archived);
@@ -317,6 +319,20 @@ function editItem(item, after) {
 }
 
 /* ---------- card statement import ---------- */
+/* Kept only for this upload: never stored */
+function askPdfPassword(message, retry) {
+  openSheet((el, close) => {
+    el.innerHTML = `<div class="row"><h2 class="grow">${esc(message)}</h2><button class="link" id="x">Cerrar</button></div>
+      <p class="small mute">Los resúmenes del banco suelen usar el DNI del titular. No se guarda.</p>
+      <form id="pw-f"><input class="in" type="password" id="pdf-pw" autocomplete="off" inputmode="text" placeholder="Contraseña del PDF">
+      <button class="btn" style="margin-top:14px;width:100%">Abrir</button></form>`;
+    el.querySelector('#x').onclick = close;
+    const input = el.querySelector('#pdf-pw');
+    setTimeout(() => input.focus(), 50);
+    el.querySelector('#pw-f').onsubmit = e => { e.preventDefault(); if (!input.value) return; const pw = input.value; close(); retry(pw); };
+  });
+}
+
 function importCard(st, after) {
   openSheet((el, close) => {
     el.classList.add('wide');
