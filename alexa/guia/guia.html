@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>La casita · qué decirle a Alexa</title>
+<style>
+  @page { size: A4; margin: 12mm 13mm }
+  * { box-sizing: border-box }
+  body { font: 10.2pt/1.38 -apple-system, "Helvetica Neue", Arial, sans-serif; color: #1e293b; margin: 0 }
+  header { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 2.5px solid #4f46e5; padding-bottom: 6px; margin-bottom: 9px }
+  h1 { font-size: 19pt; margin: 0; color: #312e81 } header span { color: #64748b; font-size: 9.5pt }
+  .cols { columns: 2; column-gap: 9mm }
+  section { break-inside: avoid; margin: 0 0 9px; padding: 8px 10px; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0 }
+  h2 { font-size: 11.5pt; margin: 0 0 5px; color: #4338ca }
+  ul { margin: 0; padding-left: 15px } li { margin: 1.5px 0 }
+  q { font-weight: 600; quotes: "“" "”" } i { color: #64748b; font-style: normal }
+  .tip { background: #fef9c3; border-color: #fde047 } .tip h2 { color: #854d0e }
+  p { margin: 4px 0 0 } small { color: #64748b; font-size: 8.8pt }
+</style></head><body>
+<header><h1>🏠 La casita · qué decirle a Alexa</h1><span>[algo] = lo cambiás por lo tuyo</span></header>
+<div class="cols">
+<section><h2>Cómo arrancar</h2><ul>
+  <li><b>De una vez:</b> <q>Alexa, pídele a la casita que…</q>, <q>dile a la casita que…</q>, <q>pregúntale a la casita…</q></li>
+  <li><b>Abriendo el skill:</b> <q>Alexa, abre la skill la casita</q> → “¿Qué anoto?”. Seguís hablando hasta decir <q>no</q> o <q>chau</q>.</li></ul></section>
+
+<section class="tip"><h2>⚠️ Para anotar compras, abrí el skill primero</h2>
+  <p>Si decís de una vez <q>…que anote leche</q>, lo agarra la lista propia de Alexa.</p>
+  <p>Varias cosas: <q>anotá leche y pan y yerba</q>, con “y” entre cada una. <q>leche pan y yerba</q> queda como “leche pan” + “yerba”.</p></section>
+
+<section><h2>🛒 Anotar en Compras</h2><ul>
+  <li><q>anotá [leche]</q> · <q>agregá…</q> · <q>sumá…</q> · <q>poné…</q> · <q>apuntá…</q></li>
+  <li><q>anotá [leche] en compras</q> · <q>…a la lista</q></li>
+  <li><q>hay que comprar [leche]</q> · <q>falta [leche]</q></li>
+  <li><q>se acabó [la yerba]</q> · <q>nos quedamos sin [café]</q></li></ul></section>
+
+<section><h2>✅ Anotar en Tareas</h2><ul>
+  <li><q>anotá la tarea [cambiar el foco]</q></li>
+  <li><q>nueva tarea [llamar al plomero]</q></li>
+  <li><q>hay que hacer [la reserva]</q> · <q>recordame [pagar la patente]</q></li></ul></section>
+
+<section><h2>📋 Preguntar qué falta</h2><ul>
+  <li><q>qué falta comprar</q> · <q>qué hay que comprar</q> <i>→ Compras</i></li>
+  <li><q>qué tareas hay</q> · <q>qué hay que hacer</q> <i>→ Tareas</i></li>
+  <li><q>qué hay pendiente</q> · <q>qué falta</q> <i>→ las dos</i></li>
+  <li><q>leeme la lista de [compras / tareas]</q></li></ul>
+  <p><small>Lee hasta 15 ítems, del más nuevo al más viejo.</small></p></section>
+
+<section><h2>💸 Cargar un gasto</h2><ul>
+  <li><q>cargá [cinco mil] de [súper]</q></li>
+  <li><q>gasté [dos mil] en [verdulería]</q> · <q>pagué [ocho mil] de [farmacia]</q></li>
+  <li><q>cargá un gasto</q> <i>→ pregunta cuánto y en qué</i></li></ul>
+  <p>Confirma antes: “¿Cargo 5000 pesos en Súper?” → <q>sí</q> / <q>no</q>.</p>
+  <p><small>Queda pagado por vos, fecha de hoy, nota “Por Alexa”. Luz, gas y agua se cargan desde la app.</small></p></section>
+
+<section><h2>🏷️ Categorías <i style="font-weight:400;font-size:9pt">(y cómo más se pueden decir)</i></h2><ul>
+  <li><b>súper</b> · supermercado, almacén, chino</li>
+  <li><b>verdulería</b> · verdura, fruta — <b>carnicería</b> · carne</li>
+  <li><b>panadería</b> · pan, facturas</li>
+  <li><b>comida afuera</b> · delivery, restaurante</li>
+  <li><b>transporte</b> · colectivo, uber, taxi, nafta</li>
+  <li><b>auto</b> · mecánico, estacionamiento</li>
+  <li><b>salud</b> · farmacia, médico, remedios</li>
+  <li><b>chicos</b> · colegio — <b>salidas</b> · cine</li>
+  <li><b>casa</b> · <b>limpieza</b> · <b>impuestos</b></li>
+  <li><b>servicios</b> · internet, celular — <b>misc</b> · varios, otros</li></ul></section>
+
+<section><h2>Otras</h2><ul>
+  <li><q>ayuda</q> <i>→ ejemplos</i></li>
+  <li><q>no</q> · <q>chau</q> · <q>basta</q> · <q>cancelar</q> <i>→ cierra</i></li></ul></section>
+</div></body></html>
