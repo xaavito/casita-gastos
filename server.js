@@ -257,8 +257,12 @@ export function createApp(cfg = config) {
 
   /* ---------- card statements ---------- */
   /* Stable name of a merchant: trip or order ids (letters and digits mixed) go, account numbers stay */
-  const merchantKey = detail => String(detail).toUpperCase().replace(/C\.\d\d\/\d\d/g, ' ').split(/\s+/)
-    .filter(w => w && w !== '-0' && !(/[A-Z]/.test(w) && /\d/.test(w) && w.length >= 8)).join(' ');
+  /* An id glued to the name ("CABIFY2648O9UZO1ON") would leave nothing: then the letters before the digits are the name */
+  const merchantKey = detail => {
+    const words = String(detail).toUpperCase().replace(/C\.\d\d\/\d\d/g, ' ').split(/\s+/).filter(w => w && w !== '-0');
+    const key = words.filter(w => !(/[A-Z]/.test(w) && /\d/.test(w) && w.length >= 8)).join(' ');
+    return key || (/^[A-Z][A-Z*.&/-]{2,}/.exec(words[0] ?? '')?.[0] ?? words[0] ?? '');
+  };
   const pretty = key => key.replace(/^(MERPAGO|DLO|PEDIDOSYA|MP)\*/, '').replace(/\b\d{5,}\b/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
     .replace(/(^|[\s*/.])\p{L}/gu, c => c.toUpperCase());
   const GUESS = [[/CABIFY|UBER|DIDI|SUBE|TAXI/, 'Transporte'], [/AUTOPISTA|AUBASA|CORRESUR|PEAJE|YPF|SHELL|AXION|LUBRIC|NEUM|SEGURO/, 'Auto'],

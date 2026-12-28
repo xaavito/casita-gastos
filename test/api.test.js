@@ -18,7 +18,8 @@ before(async () => {
         {date:'2027-03-02',voucher:'111111',detail:'CABIFY AR AB12CD34EF56',cuota:null,cuotas:null,amount:9000,usd:null},
         {date:'2026-10-02',voucher:'222222',detail:'MERPAGO*GOMERIASUR',cuota:5,cuotas:12,amount:50000.5,usd:null},
         {date:'2027-03-10',voucher:'000001',detail:'SEGUROSACME     000111222    -0',cuota:null,cuotas:null,amount:120000,usd:null},
-        {date:'2027-03-12',voucher:'333333',detail:'MERPAGO*CAFELUNA',cuota:null,cuotas:null,amount:5000,usd:null}]}));return}
+        {date:'2027-03-12',voucher:'333333',detail:'MERPAGO*CAFELUNA',cuota:null,cuotas:null,amount:5000,usd:null},
+        {date:'2027-03-14',voucher:'444444',detail:'CABIFY2648O9UZO1ON',cuota:null,cuotas:null,amount:7000,usd:null}]}));return}
       if(t.includes('Locked')&&process.env.PDF_PASSWORD!=='1234'){console.log(JSON.stringify({error:'locked',password:true}));process.exit(3)}
       if(!t.includes('Edenor')){console.log(JSON.stringify({error:'No parece una factura'}));process.exit(2)}
       console.log(JSON.stringify({service:'luz',number:'X1',total:45000,emision:'2027-02-01',desde:'2027-01-01',hasta:'2027-01-31',consumo:300,fijo:5000,variable:30000,tarifa:'R2'}))})`],
@@ -348,8 +349,10 @@ test('a card statement: everything on the debit date, merchants remembered, skip
   const st = await parse();
   assert.equal(st.payer, null, 'no payer remembered before the first load');
   assert.equal(st.kind, 'card');
-  const [cabify, neum, seguro, cafe] = st.lines;
+  const [cabify, neum, seguro, cafe, glued] = st.lines;
   assert.equal(cabify.merchant, 'CABIFY AR', 'trip id dropped');
+  assert.equal(glued.merchant, 'CABIFY', 'an id glued to the name keeps the name');
+  assert.equal(glued.category_id, id('Transporte'));
   assert.equal(cabify.category_id, id('Transporte'));
   assert.equal(neum.date, '2027-04-02');
   assert.equal(cabify.date, '2027-04-02', 'everything on the debit date');
@@ -359,7 +362,7 @@ test('a card statement: everything on the debit date, merchants remembered, skip
   const lines = st.lines.map(l => ({ ...l, include: l !== seguro, ...(l === cafe ? { category_id: id('Comida afuera / delivery'), note: 'Café' } : {}) }));
   assert.equal((await call('/api/import/card', { method: 'POST', cookie, body: { paid_by: 'x@test.com', lines } })).status, 400);
   const r = await (await call('/api/import/card', { method: 'POST', cookie, body: { paid_by: 'a@test.com', bank: st.bank, lines } })).json();
-  assert.deepEqual(r, { created: 3, total: 64000.5 });
+  assert.deepEqual(r, { created: 4, total: 71000.5 });
   assert.equal(db.prepare("SELECT note FROM expenses WHERE import_key = ?").get(neum.key).note, 'Gomeriasur · cuota 5/12');
   const month = await (await call('/api/expenses?month=2027-04', { cookie })).json();
   assert.equal(month.filter(e => e.card === 'ICBC Visa 0000').length, r.created, 'imported expenses carry their card');

@@ -3,6 +3,10 @@
 Versions are git tags (`v0.1.0`, ...). The running version shows at the bottom of Ajustes and in `GET /api/config`.
 Earlier versions were tagged after the fact, on the commit that closed each stage.
 
+## 0.8.3 (2026-12-28)
+
+- fix: a card statement line whose trip id is glued to the merchant ("CABIFY2648O9UZO1ON") loads as that merchant instead of failing the whole import
+
 ## 0.8.2 (2026-12-28)
 
 - docs: a privacy page for the app and the Alexa skill, which Amazon asks for
