@@ -150,6 +150,9 @@ export function createAlexaHandler({ skillId, users, verify, log, addItems, addE
     if (request.type !== 'IntentRequest') return say('No sé hacer eso todavía.');
     const name = request.intent?.name;
     log.log(`alexa: ${name} from ${user}`);
+    /* "abre el skill la casita" can arrive as a fallback instead of a launch: greet and wait */
+    if ((name === 'AMAZON.FallbackIntent' || !intents[name]) && session?.new !== false)
+      return say('Hola. ¿Qué anoto?', { end: false, reprompt: 'Podés decir: anotá leche, o qué falta comprar.' });
     const handler = intents[name] ?? intents['AMAZON.FallbackIntent'];
     return handler(request.intent, user, session);
   };

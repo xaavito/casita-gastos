@@ -394,6 +394,8 @@ test('alexa: only signed requests from our skill and a known Amazon user get thr
   assert.equal((await alexa({ type: 'LaunchRequest', timestamp: new Date(Date.now() - 300_000).toISOString() })).status, 400);
   assert.match(await speech(await alexa({ type: 'LaunchRequest' }, { user: 'amzn1.ask.account.STRANGER' })), /no te conozco/);
   assert.match(await speech(await alexa({ type: 'LaunchRequest' })), /Qué anoto/);
+  assert.match(await speech(await alexa(intent('AMAZON.FallbackIntent'))), /Qué anoto/);
+  assert.match(await speech(await alexa(intent('AMAZON.FallbackIntent'), { isNew: false })), /No entendí/);
 });
 
 test('alexa: adds to the lists, reads them back, and loads an expense after confirmation', async () => {

@@ -3,6 +3,10 @@
 Versions are git tags (`v0.1.0`, ...). The running version shows at the bottom of Ajustes and in `GET /api/config`.
 Earlier versions were tagged after the fact, on the commit that closed each stage.
 
+## 0.8.1 (2026-12-28)
+
+- fix: opening the Alexa skill with words it does not catch greets and waits, instead of answering that it did not understand
+
 ## 0.8.0 (2026-12-28)
 
 - feat: a deployed version tells every phone what it brings, by push, and Ajustes lists the latest news
