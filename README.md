@@ -78,6 +78,7 @@ Then it kept growing:
   lines left out stay unticked next month, and a statement loaded twice adds nothing.
 - **Alexa**: "Alexa, pedile a la casita que anote leche", "qué falta comprar" or "que cargue cinco mil de súper", through
   a private skill that calls the same server with requests signed by Amazon ([alexa/README.md](alexa/README.md)).
+- **What's new, by push**: a deployed version tells both phones what it brings (`whatsnew.json`), and Ajustes lists it.
 - **Push reminders** at 10, 13 and 18 h with what is left on both lists, through standard Web Push
   (VAPID, encrypted payloads, no third-party service). On iPhone the app has to be installed first.
 - **Filters by payment method or by card** on the expenses list and the summary.

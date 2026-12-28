@@ -12,6 +12,10 @@ import { createAlexaHandler, createAlexaVerifier } from './alexa.js';
 const ROOT = resolve(import.meta.dirname);
 const PUBLIC = join(ROOT, 'public');
 const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
+/* What each version brings, in the users' words: the push on deploy and Ajustes read it */
+const WHATS_NEW = JSON.parse(readFileSync(join(ROOT, 'whatsnew.json'), 'utf8'));
+const semver = v => String(v).split('.').map(Number);
+const newer = (a, b) => { const [x, y] = [semver(a), semver(b)]; for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
 const config = {
   port: Number(process.env.PORT ?? 8791),
   host: process.env.HOST ?? '127.0.0.1',
@@ -60,6 +64,19 @@ export function createApp(cfg = config) {
     reminder.unref();
   };
   scheduleReminder();
+
+  /* Once per deployed version: what is new since the last announced one (only this one's on the first run) */
+  const announceVersion = async (version = cfg.version ?? VERSION, whatsNew = cfg.whatsNew ?? WHATS_NEW) => {
+    const last = db.prepare("SELECT value FROM settings WHERE key = 'announced_version'").get()?.value;
+    if (last === version || (last && newer(last, version))) return [];
+    db.prepare("INSERT INTO settings (key, value) VALUES ('announced_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(version);
+    const lines = Object.keys(whatsNew).filter(v => last ? newer(v, last) && !newer(v, version) : v === version)
+      .sort((a, b) => newer(a, b) ? -1 : 1).flatMap(v => whatsNew[v]);
+    if (!lines.length) { log.log(`version ${version}: nothing new for users, no announcement`); return []; }
+    log.log(`version ${version}: announcing to every phone`);
+    return push.toAll({ title: `Casa ${version}: hay novedades`, body: lines.slice(0, 4).join('\n'), url: '/#/ajustes', tag: 'version' });
+  };
+  if (cfg.announce !== false) announceVersion().catch(e => log.warn(`version announcement failed: ${e.message}`));
   const upsertUser = db.prepare(`INSERT INTO users (email, name, picture, last_login) VALUES (?, ?, ?, datetime('now'))
     ON CONFLICT(email) DO UPDATE SET name = excluded.name, picture = coalesce(excluded.picture, picture), last_login = excluded.last_login`);
   for (const u of cfg.users) db.prepare('INSERT OR IGNORE INTO users (email, name) VALUES (?, ?)').run(u.email, u.name);
@@ -327,6 +344,7 @@ export function createApp(cfg = config) {
   const routes = {
     'GET /api/config': req => ({
       version: VERSION,
+      whatsNew: Object.keys(WHATS_NEW).sort((a, b) => newer(a, b) ? -1 : 1).slice(0, 3).map(v => ({ version: v, lines: WHATS_NEW[v] })),
       googleClientId: cfg.googleClientId,
       localLogin: localLogin(req),
       users: localLogin(req) ? cfg.users : undefined,
@@ -646,7 +664,7 @@ export function createApp(cfg = config) {
   });
   runRecurring();
   setInterval(() => { try { runRecurring(); } catch (e) { console.error(e); } }, 3600_000).unref();
-  return { server, db, runRecurring, remind, stop: () => clearTimeout(reminder) };
+  return { server, db, runRecurring, remind, announceVersion, stop: () => clearTimeout(reminder) };
 }
 
 if (import.meta.main) {

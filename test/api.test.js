@@ -440,3 +440,29 @@ test('alexa certificate chain: Amazon\'s real one passes while valid, expired or
   assert.throws(() => checkChain([pems[0], pems[2]], new Date('2023-08-01')), /not trusted/);
   assert.throws(() => checkChain(pems.slice(1), new Date('2023-08-01')), /echo-api/);
 });
+
+test('a new version is announced once to every phone, with what changed since the last announced one', async () => {
+  const ua = createECDH('prime256v1'); ua.generateKeys();
+  const auth = randomBytes(16);
+  db.exec('DELETE FROM push_subs');
+  const { cookie } = await login('a@test.com');
+  await call('/api/push/subscribe', { method: 'POST', cookie, body: { endpoint: 'https://push.example/ver',
+    keys: { p256dh: ua.getPublicKey().toString('base64url'), auth: auth.toString('base64url') } } });
+  const notes = { '1.0.0': ['vieja'], '1.1.0': ['listas'], '1.2.0': [], '1.3.0': ['alexa'], '2.0.0': ['futura'] };
+  db.exec("UPDATE settings SET value = '1.0.0' WHERE key = 'announced_version'");
+  pushed.length = 0;
+  await app.announceVersion('1.3.0', notes);
+  assert.equal(pushed.length, 1);
+  const msg = decrypt(Buffer.from(pushed[0].init.body), ua, auth);
+  assert.equal(msg.title, 'Casa 1.3.0: hay novedades');
+  assert.equal(msg.body, 'alexa\nlistas');
+  assert.equal(msg.url, '/#/ajustes');
+  await app.announceVersion('1.3.0', notes);
+  await app.announceVersion('1.1.0', notes);
+  assert.equal(pushed.length, 1);
+  await app.announceVersion('1.3.1', notes);
+  assert.equal(pushed.length, 1);
+  assert.equal(db.prepare("SELECT value FROM settings WHERE key = 'announced_version'").get().value, '1.3.1');
+  const cfgRes = await (await call('/api/config')).json();
+  assert.ok(cfgRes.whatsNew.length >= 1 && cfgRes.whatsNew[0].lines.length);
+});

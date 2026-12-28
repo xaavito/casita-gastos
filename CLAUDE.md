@@ -125,6 +125,10 @@ home network ──HTTP──> nginx casa.lan :80 (LAN allow list) ──┘
 - Every change bumps `version` in `package.json` and adds a line to `CHANGELOG.md` (what changes for the user, one
   line each): a fix bumps the patch, a feature the minor. Tag the commit `vX.Y.Z`. Ajustes shows the running version
   (from `GET /api/config`), so the phones tell which one is deployed.
+- `whatsnew.json` holds what a version brings in the users' words (Spanish, one short line each, only what they
+  notice). On startup `announceVersion` pushes the entries newer than `settings.announced_version` to every phone
+  (tap → Ajustes, where the last three versions show) and records the version, so each deploy announces once. A
+  version without an entry (docs, internal fixes) is recorded silently. Add the entry together with the CHANGELOG line.
 
 ## Deploy
 
