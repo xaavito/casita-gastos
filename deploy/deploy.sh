@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 
 ssh "$HOST" 'node -e "process.exit(+process.versions.node.split(\".\")[0] >= 24 ? 0 : 1)"' || { echo "The server needs Node >= 24"; exit 1; }
 
-rsync -a --delete --exclude .git --exclude node_modules --exclude .env --exclude data --exclude test ./ "$HOST:/tmp/casa-deploy/"
+rsync -a --delete --exclude .git --exclude node_modules --exclude .env --exclude data --exclude test --exclude /alexa/ ./ "$HOST:/tmp/casa-deploy/"
 if ssh "$HOST" '[ ! -f /etc/casa/casa.env ]'; then
   [ -f .env ] || { echo "No /etc/casa/casa.env on the server and no local .env to take the users from"; exit 1; }
   { grep -E '^(ALLOWED_USERS|GOOGLE_CLIENT_ID)=' .env; printf 'COOKIE_SECURE=1\nLAN_NO_LOGIN=1\n'; } | ssh "$HOST" 'cat > /tmp/casa-deploy/casa.env'

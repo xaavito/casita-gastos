@@ -5,6 +5,7 @@ import { createApp } from '../server.js';
 import { parseAmount } from '../public/lib.js';
 import { createECDH, createDecipheriv, hkdfSync, randomBytes, verify, createPublicKey } from 'node:crypto';
 import { msUntilNext } from '../push.js';
+import { validCertUrl, createAlexaVerifier, spokenItems, checkChain } from '../alexa.js';
 
 const USERS = [{ email: 'a@test.com', name: 'Ana' }, { email: 'b@test.com', name: 'Beto' }];
 let base, server, db, app;
@@ -21,6 +22,8 @@ before(async () => {
       if(t.includes('Locked')&&process.env.PDF_PASSWORD!=='1234'){console.log(JSON.stringify({error:'locked',password:true}));process.exit(3)}
       if(!t.includes('Edenor')){console.log(JSON.stringify({error:'No parece una factura'}));process.exit(2)}
       console.log(JSON.stringify({service:'luz',number:'X1',total:45000,emision:'2027-02-01',desde:'2027-01-01',hasta:'2027-01-31',consumo:300,fijo:5000,variable:30000,tarifa:'R2'}))})`],
+    alexaSkillId: 'amzn1.ask.skill.test', alexaUsers: [['amzn1.ask.account.ANA', 'a@test.com']],
+    alexaVerify: async headers => { if (headers['signature-256'] !== 'ok') throw new Error('bad signature'); },
     log: { log() {}, warn() {} }, pushHours: [], pushFetch: async (url, init) => { pushed.push({ url, init }); return new Response(null, { status: url.includes('gone') ? 410 : 201 }); } });
   ({ server, db } = app);
   await new Promise(ok => server.listen(0, '127.0.0.1', ok));
@@ -373,4 +376,67 @@ test('a card statement: everything on the debit date, merchants remembered, skip
   assert.equal(f.note, 'Café');
   assert.equal(f.category_id, id('Comida afuera / delivery'));
   assert.deepEqual(await (await call('/api/import/card', { method: 'POST', cookie, body: { paid_by: 'a@test.com', lines: again.lines.map(l => ({ ...l, include: !l.skip })) } })).json(), { created: 0, total: 0 });
+});
+
+const alexa = async (request, { user = 'amzn1.ask.account.ANA', skill = 'amzn1.ask.skill.test', sig = 'ok', isNew = true } = {}) => {
+  const body = { version: '1.0', session: { new: isNew, application: { applicationId: skill }, user: { userId: user } },
+    context: { System: { application: { applicationId: skill }, user: { userId: user } } },
+    request: { timestamp: new Date().toISOString(), ...request } };
+  return fetch(base + '/alexa', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', 'signature-256': sig } });
+};
+const intent = (name, slots = {}, extra = {}) => ({ type: 'IntentRequest', intent: { name, ...extra,
+  slots: Object.fromEntries(Object.entries(slots).map(([k, v]) => [k, { name: k, value: v }])) } });
+const speech = async r => (await r.json()).response.outputSpeech?.text;
+
+test('alexa: only signed requests from our skill and a known Amazon user get through', async () => {
+  assert.equal((await alexa({ type: 'LaunchRequest' }, { sig: 'nope' })).status, 400);
+  assert.equal((await alexa({ type: 'LaunchRequest' }, { skill: 'amzn1.ask.skill.other' })).status, 403);
+  assert.equal((await alexa({ type: 'LaunchRequest', timestamp: new Date(Date.now() - 300_000).toISOString() })).status, 400);
+  assert.match(await speech(await alexa({ type: 'LaunchRequest' }, { user: 'amzn1.ask.account.STRANGER' })), /no te conozco/);
+  assert.match(await speech(await alexa({ type: 'LaunchRequest' })), /Qué anoto/);
+});
+
+test('alexa: adds to the lists, reads them back, and loads an expense after confirmation', async () => {
+  db.exec('DELETE FROM list_items');
+  assert.match(await speech(await alexa(intent('AddShoppingIntent', { item: 'leche pan y yerba' }))), /Anoté leche pan y yerba en compras/);
+  await alexa(intent('AddShoppingIntent', { item: 'tomate, pepino y dulce de leche' }));
+  assert.match(await speech(await alexa(intent('AddShoppingIntent', { item: 'la tarea cambiar el foco' }))), /Anoté la tarea cambiar el foco/);
+  const rows = db.prepare("SELECT list, text, created_by FROM list_items ORDER BY id").all();
+  assert.deepEqual(rows.map(r => r.text).sort(), ['cambiar el foco', 'dulce de leche', 'leche pan', 'pepino', 'tomate', 'yerba']);
+  assert.ok(rows.every(r => r.created_by === 'a@test.com'));
+  assert.match(await speech(await alexa(intent('ReadListIntent', { list: 'compras' }))), /Hay 5 cosas para comprar: tomate, pepino, dulce de leche, leche pan y yerba/);
+  assert.match(await speech(await alexa(intent('ReadListIntent', { list: 'tareas' }))), /Hay una cosa para hacer: cambiar el foco/);
+  const r = await (await alexa(intent('ReadListIntent', {}), { isNew: false })).json();
+  assert.equal(r.response.shouldEndSession, false);
+
+  const before = db.prepare('SELECT count(*) n FROM expenses').get().n;
+  assert.match(await speech(await alexa(intent('AddExpenseIntent', { amount: '5000', category: 'súper' }, { confirmationStatus: 'DENIED' }))), /no cargo nada/);
+  assert.match(await speech(await alexa(intent('AddExpenseIntent', { amount: '5000', category: 'super' }, { confirmationStatus: 'CONFIRMED' }))), /Cargué 5000 pesos en Súper/);
+  assert.match(await speech(await alexa(intent('AddExpenseIntent', { amount: '900', category: 'luz' }, { confirmationStatus: 'CONFIRMED' }))), /desde la app/);
+  assert.match(await speech(await alexa(intent('AddExpenseIntent', { amount: '900', category: 'peluquería' }, { confirmationStatus: 'CONFIRMED' }))), /No encontré/);
+  const e = db.prepare('SELECT e.amount_cents, e.paid_by, e.created_by, c.name FROM expenses e JOIN categories c ON c.id = e.category_id ORDER BY e.id DESC LIMIT 1').get();
+  assert.equal(db.prepare('SELECT count(*) n FROM expenses').get().n, before + 1);
+  assert.deepEqual({ ...e }, { amount_cents: 500000, paid_by: 'a@test.com', created_by: 'a@test.com', name: 'Súper' });
+});
+
+test('alexa signature: only Amazon certificate URLs, and unsigned requests are refused', async () => {
+  assert.ok(validCertUrl('https://s3.amazonaws.com/echo.api/echo-api-cert.pem'));
+  assert.ok(validCertUrl('https://s3.amazonaws.com:443/echo.api/echo-api-cert.pem'));
+  assert.ok(validCertUrl('HTTPS://s3.amazonaws.com/echo.api/../echo.api/echo-api-cert.pem'));
+  for (const bad of ['http://s3.amazonaws.com/echo.api/c.pem', 'https://notamazon.com/echo.api/c.pem', 'https://s3.amazonaws.com/EcHo.aPi/c.pem',
+    'https://s3.amazonaws.com/invalid.path/c.pem', 'https://s3.amazonaws.com:563/echo.api/c.pem', 'https://s3.amazonaws.com/echo.api/../evil/c.pem'])
+    assert.ok(!validCertUrl(bad), bad);
+  const verify = createAlexaVerifier({ fetchImpl: async () => { throw new Error('must not fetch'); } });
+  await assert.rejects(verify({}, '{}'), /signature headers/);
+  await assert.rejects(verify({ 'signaturecertchainurl': 'https://evil.com/echo.api/c.pem', 'signature-256': 'x' }, '{}'), /signature headers/);
+  assert.deepEqual(spokenItems('leche, pan y  yerba'), ['leche', 'pan', 'yerba']);
+});
+
+test('alexa certificate chain: Amazon\'s real one passes while valid, expired or cut short does not', () => {
+  const pems = readFileSync(new URL('./fixtures/echo-api-cert-12.pem', import.meta.url), 'utf8').match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g);
+  assert.ok(checkChain(pems, new Date('2023-08-01')));
+  assert.throws(() => checkChain(pems, new Date('2024-02-01')), /expired/);
+  assert.throws(() => checkChain([pems[0]], new Date('2023-08-01')), /not trusted/);
+  assert.throws(() => checkChain([pems[0], pems[2]], new Date('2023-08-01')), /not trusted/);
+  assert.throws(() => checkChain(pems.slice(1), new Date('2023-08-01')), /echo-api/);
 });

@@ -76,6 +76,8 @@ Then it kept growing:
   loading it. Cards are told apart by their last digits and remember who pays them.
   Everything counts on the day the statement is debited, merchants remember their category and note,
   lines left out stay unticked next month, and a statement loaded twice adds nothing.
+- **Alexa**: "Alexa, pedile a la casita que anote leche", "qué falta comprar" or "que cargue cinco mil de súper", through
+  a private skill that calls the same server with requests signed by Amazon ([alexa/README.md](alexa/README.md)).
 - **Push reminders** at 10, 13 and 18 h with what is left on both lists, through standard Web Push
   (VAPID, encrypted payloads, no third-party service). On iPhone the app has to be installed first.
 - **Filters by payment method or by card** on the expenses list and the summary.

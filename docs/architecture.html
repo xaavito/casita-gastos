@@ -49,7 +49,7 @@ code{font-size:.9em;background:var(--acc-soft);color:var(--acc);padding:1px 5px;
 
   <figure>
     <div class="scroll">
-    <svg class="arch" viewBox="0 0 1200 770" role="img" aria-label="The phones reach the Node server through Cloudflare and cloudflared, or through the home network and nginx. The server uses SQLite, a Python PDF reader and three outside services: Google, the dollar rate APIs and the push services, which deliver reminders to the phones.">
+    <svg class="arch" viewBox="0 0 1200 770" role="img" aria-label="The phones reach the Node server through Cloudflare and cloudflared, or through the home network and nginx. The server uses SQLite, a Python PDF reader and three outside services: Google, the dollar rate APIs and the push services, which deliver reminders to the phones. An Alexa skill reaches the same server through Cloudflare with requests signed by Amazon.">
       <defs>
         <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
         <marker id="ac" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--acc)"/></marker>
@@ -70,6 +70,16 @@ code{font-size:.9em;background:var(--acc-soft);color:var(--acc);padding:1px 5px;
         <text x="115" y="369" text-anchor="middle" font-size="12" style="fill:var(--mute)">service worker:</text>
         <text x="115" y="385" text-anchor="middle" font-size="12" style="fill:var(--mute)">offline + reminders</text>
       </g>
+
+      <!-- alexa -->
+      <g>
+        <rect x="30" y="34" width="170" height="84" rx="14" fill="var(--card)" stroke="var(--ext)" stroke-width="1.6"/>
+        <text x="115" y="62" text-anchor="middle" font-size="15" font-weight="700">Echo · Alexa</text>
+        <text x="115" y="81" text-anchor="middle" font-size="12" style="fill:var(--mute)">skill "la casita"</text>
+        <text x="115" y="98" text-anchor="middle" font-size="12" style="fill:var(--mute)">Amazon cloud, by voice</text>
+      </g>
+      <path d="M200 84 C235 84 250 100 278 108" fill="none" stroke="var(--ext)" stroke-width="2" marker-end="url(#a)" style="color:var(--ext)"/>
+      <text x="206" y="70" font-size="11" style="fill:var(--ext)">signed POST /alexa</text>
 
       <!-- paths in -->
       <g>
@@ -116,11 +126,11 @@ code{font-size:.9em;background:var(--acc-soft);color:var(--acc);padding:1px 5px;
       <g font-size="13">
         <rect x="742" y="128" width="196" height="54" rx="10" fill="var(--card)" stroke="var(--line)"/>
         <text x="756" y="151" font-weight="600">API + PWA files</text>
-        <text x="756" y="169" font-size="12" style="fill:var(--mute)">node:http, /api/* routes</text>
+        <text x="756" y="169" font-size="12" style="fill:var(--mute)">node:http, /api/* and /alexa</text>
 
         <rect x="948" y="128" width="196" height="54" rx="10" fill="var(--card)" stroke="var(--line)"/>
         <text x="962" y="151" font-weight="600">Sessions</text>
-        <text x="962" y="169" font-size="12" style="fill:var(--mute)">Google or LAN, 90-day cookie</text>
+        <text x="962" y="169" font-size="12" style="fill:var(--mute)">cookie; Alexa: signed + user id</text>
 
         <rect x="742" y="192" width="196" height="54" rx="10" fill="var(--card)" stroke="var(--line)"/>
         <text x="756" y="215" font-weight="600">Expenses, lists, installments</text>
@@ -146,7 +156,7 @@ code{font-size:.9em;background:var(--acc-soft);color:var(--acc);padding:1px 5px;
         <text x="962" y="343" font-weight="600">Reminder</text>
         <text x="962" y="361" font-size="12" style="fill:var(--mute)">10, 13 and 18 h if anything is left</text>
       </g>
-      <text x="742" y="414" font-size="12" style="fill:var(--mute)">Tests: node:test, 20 cases against an in-memory database</text>
+      <text x="742" y="414" font-size="12" style="fill:var(--mute)">Tests: node:test, 25 cases against an in-memory database</text>
 
       <!-- python -->
       <rect x="720" y="490" width="210" height="96" rx="14" fill="var(--card)" stroke="var(--py)" stroke-width="1.6"/>

@@ -7,6 +7,7 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { openDb } from './db.js';
 import { blueFor, createFx } from './fx.js';
 import { createPush, listsDigest, msUntilNext } from './push.js';
+import { createAlexaHandler, createAlexaVerifier } from './alexa.js';
 
 const ROOT = resolve(import.meta.dirname);
 const PUBLIC = join(ROOT, 'public');
@@ -30,6 +31,9 @@ const config = {
   /* local hours for the lists reminder; PUSH_HOURS= (empty) turns it off */
   billParser: [process.env.BILL_PYTHON || 'python3', join(ROOT, 'scripts', 'parse_bill.py')],
   pushHours: (process.env.PUSH_HOURS ?? '10,13,18').split(',').filter(Boolean).map(Number),
+  /* Alexa skill: its id from the developer console, and "amazonUserId:mail,..." for who may use it */
+  alexaSkillId: process.env.ALEXA_SKILL_ID ?? '',
+  alexaUsers: (process.env.ALEXA_USERS ?? '').split(',').filter(Boolean).map(s => s.trim().split(':')),
 };
 const SESSION_DAYS = 90;
 
@@ -303,6 +307,11 @@ export function createApp(cfg = config) {
     if (lines.length > 100) throw fail(400, 'Hasta 100 renglones por vez');
     return lines.map(itemText);
   };
+  const addItems = (list, lines, email) => {
+    const insert = db.prepare('INSERT INTO list_items (list, text, created_by) VALUES (?, ?, ?)');
+    const ids = inTx(() => lines.map(itemText).toReversed().map(text => Number(insert.run(list, text, email).lastInsertRowid)));
+    return ids.toReversed().map(id => db.prepare(`${ITEM_SELECT} WHERE id = ?`).get(id));
+  };
   const itemIds = ids => {
     if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every(Number.isInteger)) throw fail(400, 'Ítems inválidos');
     return ids;
@@ -515,10 +524,7 @@ export function createApp(cfg = config) {
     'POST /api/items': async (req, res, user) => {
       const b = await readJson(req);
       if (!LISTS.has(b.list)) throw fail(400, 'Lista inválida');
-      const lines = itemLines(b.text);
-      const insert = db.prepare('INSERT INTO list_items (list, text, created_by) VALUES (?, ?, ?)');
-      const ids = inTx(() => lines.toReversed().map(text => Number(insert.run(b.list, text, user.email).lastInsertRowid)));
-      return ids.toReversed().map(id => db.prepare(`${ITEM_SELECT} WHERE id = ?`).get(id));
+      return addItems(b.list, itemLines(b.text), user.email);
     },
 
     /* done: true records who checked it; unchecking is refused once it is part of an expense */
@@ -565,6 +571,31 @@ export function createApp(cfg = config) {
     },
   };
 
+  const alexa = createAlexaHandler({
+    skillId: cfg.alexaSkillId, log,
+    users: new Map((cfg.alexaUsers ?? []).filter(([, email]) => allowed.has(email?.toLowerCase())).map(([id, email]) => [id, email.toLowerCase()])),
+    verify: cfg.alexaVerify ?? createAlexaVerifier(),
+    addItems,
+    openItems: list => db.prepare('SELECT text FROM list_items WHERE list = ? AND done_at IS NULL ORDER BY created_at DESC, id DESC').all(list).map(r => r.text),
+    categories: () => db.prepare('SELECT id, name, service, archived FROM categories ORDER BY sort, id').all(),
+    addExpense: ({ amount, categoryId, email }) => {
+      const vals = expenseInput({ amount, category_id: categoryId, paid_by: email, date: new Date().toLocaleDateString('sv-SE'), note: 'Por Alexa' });
+      db.prepare(`INSERT INTO expenses (date, amount_cents, category_id, note, paid_by, details, blue, method, installments, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...vals, email);
+    },
+  });
+
+  async function alexaRequest(req, res) {
+    let raw = '';
+    for await (const chunk of req) { raw += chunk; if (raw.length > 1e5) throw fail(413, 'Body too large'); }
+    try {
+      json(res, 200, await alexa(req.headers, raw));
+    } catch (e) {
+      log.warn(`alexa: refused, ${e.message}`);
+      json(res, e.status ?? 400, { error: 'Bad request' });
+    }
+  }
+
   const PUBLIC_ROUTES = new Set(['GET /api/config', 'POST /api/auth/google', 'POST /api/auth/local']);
 
   function match(method, path) {
@@ -597,6 +628,7 @@ export function createApp(cfg = config) {
     res.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
     const url = new URL(req.url, 'http://x');
     try {
+      if (url.pathname === '/alexa' && req.method === 'POST') return await alexaRequest(req, res);
       if (!url.pathname.startsWith('/api/')) {
         if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'Method not allowed' });
         return await serveStatic(res, url.pathname);

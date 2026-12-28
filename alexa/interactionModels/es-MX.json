@@ -1,0 +1,460 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "la casita",
+      "intents": [
+        {
+          "name": "AddShoppingIntent",
+          "slots": [
+            {
+              "name": "item",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "anotá {item}",
+            "anota {item}",
+            "agregá {item}",
+            "agrega {item}",
+            "sumá {item}",
+            "suma {item}",
+            "poné {item}",
+            "pone {item}",
+            "añade {item}",
+            "anade {item}",
+            "apunta {item}",
+            "apuntá {item}",
+            "anotá {item} a la lista",
+            "anota {item} a la lista",
+            "agregá {item} a la lista",
+            "agrega {item} a la lista",
+            "sumá {item} a la lista",
+            "suma {item} a la lista",
+            "poné {item} a la lista",
+            "pone {item} a la lista",
+            "añade {item} a la lista",
+            "anade {item} a la lista",
+            "apunta {item} a la lista",
+            "apuntá {item} a la lista",
+            "anotá {item} en compras",
+            "anota {item} en compras",
+            "agregá {item} en compras",
+            "agrega {item} en compras",
+            "sumá {item} en compras",
+            "suma {item} en compras",
+            "poné {item} en compras",
+            "pone {item} en compras",
+            "añade {item} en compras",
+            "anade {item} en compras",
+            "apunta {item} en compras",
+            "apuntá {item} en compras",
+            "que anote {item}",
+            "que agregue {item}",
+            "hay que comprar {item}",
+            "falta {item}",
+            "se acabó {item}",
+            "se acabo {item}",
+            "nos quedamos sin {item}"
+          ]
+        },
+        {
+          "name": "AddTaskIntent",
+          "slots": [
+            {
+              "name": "task",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "anotá la tarea {task}",
+            "anota la tarea {task}",
+            "agregá la tarea {task}",
+            "agrega la tarea {task}",
+            "sumá la tarea {task}",
+            "suma la tarea {task}",
+            "poné la tarea {task}",
+            "pone la tarea {task}",
+            "añade la tarea {task}",
+            "anade la tarea {task}",
+            "apunta la tarea {task}",
+            "apuntá la tarea {task}",
+            "que anote la tarea {task}",
+            "que agregue la tarea {task}",
+            "nueva tarea {task}",
+            "tarea {task}",
+            "hay que hacer {task}",
+            "recordame {task}"
+          ]
+        },
+        {
+          "name": "ReadListIntent",
+          "slots": [
+            {
+              "name": "list",
+              "type": "LIST_NAME"
+            }
+          ],
+          "samples": [
+            "qué falta comprar",
+            "que falta comprar",
+            "qué hay que comprar",
+            "que hay que comprar",
+            "qué hay en la lista",
+            "que hay en la lista",
+            "qué hay en {list}",
+            "que hay en {list}",
+            "qué hay en la lista de {list}",
+            "que hay en la lista de {list}",
+            "leé la lista de {list}",
+            "lee la lista de {list}",
+            "leeme la lista de {list}",
+            "decime la lista de {list}",
+            "qué tareas hay",
+            "que tareas hay",
+            "qué hay que hacer",
+            "que hay que hacer",
+            "qué hay pendiente",
+            "que hay pendiente",
+            "qué falta",
+            "que falta",
+            "la lista de {list}"
+          ]
+        },
+        {
+          "name": "AddExpenseIntent",
+          "slots": [
+            {
+              "name": "amount",
+              "type": "AMAZON.NUMBER"
+            },
+            {
+              "name": "category",
+              "type": "CATEGORY"
+            }
+          ],
+          "samples": [
+            "cargá {amount} de {category}",
+            "carga {amount} de {category}",
+            "cargá {amount} pesos de {category}",
+            "carga {amount} pesos de {category}",
+            "cargá {amount} en {category}",
+            "carga {amount} en {category}",
+            "cargá un gasto de {amount} en {category}",
+            "carga un gasto de {amount} en {category}",
+            "cargá un gasto de {amount} pesos en {category}",
+            "carga un gasto de {amount} pesos en {category}",
+            "gasté {amount} en {category}",
+            "gaste {amount} en {category}",
+            "gasté {amount} pesos en {category}",
+            "gaste {amount} pesos en {category}",
+            "gastamos {amount} en {category}",
+            "pagué {amount} de {category}",
+            "pague {amount} de {category}",
+            "un gasto de {amount} en {category}",
+            "que cargue {amount} de {category}",
+            "que cargue {amount} pesos en {category}",
+            "cargá un gasto",
+            "carga un gasto"
+          ]
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NoIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.YesIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        }
+      ],
+      "types": [
+        {
+          "name": "LIST_NAME",
+          "values": [
+            {
+              "name": {
+                "value": "compras",
+                "synonyms": [
+                  "las compras",
+                  "súper",
+                  "supermercado",
+                  "mandados"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "tareas",
+                "synonyms": [
+                  "las tareas",
+                  "pendientes",
+                  "cosas para hacer"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CATEGORY",
+          "values": [
+            {
+              "name": {
+                "value": "Súper",
+                "synonyms": [
+                  "super",
+                  "supermercado",
+                  "el súper",
+                  "el super",
+                  "almacén",
+                  "chino"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Comida afuera",
+                "synonyms": [
+                  "delivery",
+                  "comida",
+                  "pedido",
+                  "restaurante",
+                  "comida afuera"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Chicos",
+                "synonyms": [
+                  "los chicos",
+                  "nene",
+                  "nena",
+                  "colegio"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Casa",
+                "synonyms": [
+                  "la casa",
+                  "hogar"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Transporte",
+                "synonyms": [
+                  "colectivo",
+                  "tren",
+                  "uber",
+                  "taxi",
+                  "nafta"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Salud",
+                "synonyms": [
+                  "farmacia",
+                  "médico",
+                  "remedios"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Salidas",
+                "synonyms": [
+                  "salida",
+                  "cine",
+                  "paseo"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Misc",
+                "synonyms": [
+                  "varios",
+                  "otros",
+                  "otro",
+                  "miscelánea"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Impuestos",
+                "synonyms": [
+                  "impuesto"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Servicios",
+                "synonyms": [
+                  "internet",
+                  "celular",
+                  "teléfono",
+                  "streaming"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Auto",
+                "synonyms": [
+                  "el auto",
+                  "coche",
+                  "mecánico",
+                  "estacionamiento"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Limpieza",
+                "synonyms": [
+                  "artículos de limpieza"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Verdulería",
+                "synonyms": [
+                  "verdura",
+                  "verduras",
+                  "fruta",
+                  "frutas",
+                  "la verdulería"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Carnicería",
+                "synonyms": [
+                  "carne",
+                  "la carnicería"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Panadería",
+                "synonyms": [
+                  "pan",
+                  "facturas",
+                  "la panadería"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Luz",
+                "synonyms": []
+              }
+            },
+            {
+              "name": {
+                "value": "Gas",
+                "synonyms": []
+              }
+            },
+            {
+              "name": {
+                "value": "Agua",
+                "synonyms": []
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "dialog": {
+      "delegationStrategy": "ALWAYS",
+      "intents": [
+        {
+          "name": "AddExpenseIntent",
+          "confirmationRequired": true,
+          "prompts": {
+            "confirmation": "Confirm.Intent.Expense"
+          },
+          "slots": [
+            {
+              "name": "amount",
+              "type": "AMAZON.NUMBER",
+              "elicitationRequired": true,
+              "confirmationRequired": false,
+              "prompts": {
+                "elicitation": "Elicit.Slot.Amount"
+              }
+            },
+            {
+              "name": "category",
+              "type": "CATEGORY",
+              "elicitationRequired": true,
+              "confirmationRequired": false,
+              "prompts": {
+                "elicitation": "Elicit.Slot.Category"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "prompts": [
+      {
+        "id": "Confirm.Intent.Expense",
+        "variations": [
+          {
+            "type": "PlainText",
+            "value": "¿Cargo {amount} pesos en {category}?"
+          }
+        ]
+      },
+      {
+        "id": "Elicit.Slot.Amount",
+        "variations": [
+          {
+            "type": "PlainText",
+            "value": "¿Cuánto fue?"
+          }
+        ]
+      },
+      {
+        "id": "Elicit.Slot.Category",
+        "variations": [
+          {
+            "type": "PlainText",
+            "value": "¿En qué categoría? Por ejemplo súper, verdulería o transporte."
+          }
+        ]
+      }
+    ]
+  }
+}
