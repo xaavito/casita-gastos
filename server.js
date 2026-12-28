@@ -314,23 +314,24 @@ export function createApp(cfg = config) {
     CASE WHEN e.import_key IS NOT NULL THEN substr(e.import_key, 1, instr(e.import_key, '|') - 1) END AS card,
     (SELECT group_concat(l.text, ', ') FROM list_items l WHERE l.expense_id = e.id) AS items FROM expenses e`;
 
-  const LISTS = new Set(['compras', 'tareas']);
+  const LISTS = new Set(['compras', 'tareas', 'ideas']);
   const ITEM_SELECT = 'SELECT id, list, text, created_by, created_at, done_by, done_at, expense_id, billed FROM list_items';
-  const itemText = t => {
-    const text = String(t ?? '').trim();
-    if (!text || text.length > 120) throw fail(400, 'Escribí qué hay que anotar (hasta 120 letras)');
+  /* ideas for the app may take a sentence or two */
+  const itemText = (t, list) => {
+    const text = String(t ?? '').trim(), max = list === 'ideas' ? 400 : 120;
+    if (!text || text.length > max) throw fail(400, `Escribí qué hay que anotar (hasta ${max} letras)`);
     return text;
   };
   /* one item per line; list bullets and numbering are dropped */
-  const itemLines = t => {
+  const itemLines = (t, list) => {
     const lines = String(t ?? '').split(/\r?\n/).map(l => l.replace(/^\s*(?:[-*•·–]|\d+[.)])\s+/, '').trim()).filter(Boolean);
     if (!lines.length) throw fail(400, 'Escribí qué hay que anotar (hasta 120 letras)');
     if (lines.length > 100) throw fail(400, 'Hasta 100 renglones por vez');
-    return lines.map(itemText);
+    return lines.map(l => itemText(l, list));
   };
   const addItems = (list, lines, email) => {
     const insert = db.prepare('INSERT INTO list_items (list, text, created_by) VALUES (?, ?, ?)');
-    const ids = inTx(() => lines.map(itemText).toReversed().map(text => Number(insert.run(list, text, email).lastInsertRowid)));
+    const ids = inTx(() => lines.map(l => itemText(l, list)).toReversed().map(text => Number(insert.run(list, text, email).lastInsertRowid)));
     return ids.toReversed().map(id => db.prepare(`${ITEM_SELECT} WHERE id = ?`).get(id));
   };
   const itemIds = ids => {
@@ -546,7 +547,7 @@ export function createApp(cfg = config) {
     'POST /api/items': async (req, res, user) => {
       const b = await readJson(req);
       if (!LISTS.has(b.list)) throw fail(400, 'Lista inválida');
-      return addItems(b.list, itemLines(b.text), user.email);
+      return addItems(b.list, itemLines(b.text, b.list), user.email);
     },
 
     /* done: true records who checked it; unchecking is refused once it is part of an expense */
@@ -554,7 +555,7 @@ export function createApp(cfg = config) {
       const b = await readJson(req);
       const item = db.prepare(`${ITEM_SELECT} WHERE id = ?`).get(id);
       if (!item) throw fail(404, 'No existe');
-      if (b.text !== undefined) db.prepare('UPDATE list_items SET text = ? WHERE id = ?').run(itemText(b.text), id);
+      if (b.text !== undefined) db.prepare('UPDATE list_items SET text = ? WHERE id = ?').run(itemText(b.text, item.list), id);
       if (b.done === true && !item.done_at) db.prepare("UPDATE list_items SET done_by = ?, done_at = datetime('now') WHERE id = ?").run(user.email, id);
       if (b.done === false && item.done_at) {
         if (item.expense_id) throw fail(409, 'Ya está en un gasto: borrá o editá ese gasto primero');

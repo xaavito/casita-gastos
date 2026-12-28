@@ -313,7 +313,8 @@ function itemHtml(e) {
 function editItem(item, after) {
   openSheet((el, close) => {
     el.innerHTML = `<div class="row" style="margin-bottom:10px"><h2 class="grow">Editar</h2><button class="link" id="x">Cerrar</button></div>
-      <input class="in" id="i-text" maxlength="120" value="${esc(item.text)}">
+      ${item.list === 'ideas' ? `<textarea class="in" id="i-text" rows="4" maxlength="400">${esc(item.text)}</textarea>`
+        : `<input class="in" id="i-text" maxlength="120" value="${esc(item.text)}">`}
       <div class="small mute" style="margin-top:8px">Anotó ${esc(userName(item.created_by))}${item.done_by ? ` · lo hizo ${esc(userName(item.done_by))}` : ''}</div>
       <div style="margin-top:18px;display:grid;gap:8px"><button class="btn" id="i-save">Guardar</button>
         ${item.expense_id ? '' : '<button class="btn danger" id="i-del">🗑️ Borrar de la lista</button>'}</div>`;
@@ -389,6 +390,35 @@ function importCard(st, after) {
       } catch (err) { toast(err.message, true); e.target.disabled = false; }
     };
   });
+}
+
+/* ---------- ideas for the app (Ajustes) ---------- */
+async function drawIdeas(box, form) {
+  const load = async () => {
+    const items = await api('/api/items?list=ideas');
+    const open = items.filter(i => !i.done_at), done = items.filter(i => i.done_at);
+    const row = i => `<div class="item li ${i.done_at ? 'done' : ''}" data-id="${i.id}">
+      <button class="check" data-check aria-label="${i.done_at ? 'Desmarcar' : 'Marcar como hecha'}">${i.done_at ? '✓' : ''}</button>
+      <span class="grow" data-edit><div class="t">${esc(i.text)}</div><div class="s">${esc(userName(i.done_by ?? i.created_by))} · ${i.done_at ? 'hecha' : 'anotada'} ${shortDate((i.done_at ?? i.created_at).slice(0, 10))}</div></span></div>`;
+    box.innerHTML = (open.length ? open.map(row).join('') : '<div class="small mute">Todavía no hay ideas anotadas.</div>')
+      + (done.length ? `<details class="donebox"><summary>Hechas en las últimas dos semanas (${done.length})</summary>${done.map(row).join('')}</details>` : '');
+    box.querySelectorAll('.li').forEach(r => {
+      const item = items.find(i => i.id === +r.dataset.id);
+      r.querySelector('[data-check]').onclick = async () => {
+        try { await api(`/api/items/${item.id}`, { method: 'PUT', body: { done: !item.done_at } }); await load(); } catch (e) { toast(e.message, true); }
+      };
+      r.querySelector('[data-edit]').onclick = () => editItem(item, load);
+    });
+  };
+  const inp = form.querySelector('textarea');
+  inp.oninput = () => { inp.style.height = 'auto'; inp.style.height = `${inp.scrollHeight + 2}px`; };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (!inp.value.trim()) return;
+    try { await api('/api/items', { method: 'POST', body: { list: 'ideas', text: inp.value } }); inp.value = ''; inp.oninput(); await load(); }
+    catch (err) { toast(err.message, true); }
+  };
+  await load();
 }
 
 /* ---------- repeating expenses (Ajustes) ---------- */
@@ -941,6 +971,11 @@ const VIEWS = {
           <button class="link" id="logout">Salir</button></div>
         <div class="card" id="push"></div>
         <div class="card"><h2>Gastos que se repiten</h2><div id="recurring"><div class="small mute">Cargando…</div></div></div>
+        <div class="card"><h2>💡 Ideas para la app</h2>
+          <div class="small mute" style="margin:-4px 0 10px">Lo que se les ocurra mejorar o agregar. Una por renglón; se tilda cuando ya está hecha.</div>
+          <form class="additem" id="idea-add"><textarea class="in" id="idea-text" rows="1" maxlength="4000" placeholder="Una idea por renglón"></textarea>
+            <button class="btn">Anotar</button></form>
+          <div id="ideas"><div class="small mute">Cargando…</div></div></div>
         <div class="card"><div class="row" style="margin-bottom:6px"><h2 class="grow" style="margin:0">Categorías</h2>
           <button class="link" id="newcat">+ Nueva</button></div>
           ${categoryItems()}</div>
@@ -953,6 +988,7 @@ const VIEWS = {
       view.querySelector('#newcat').onclick = () => editCategory(null, draw);
       view.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => editCategory(state.categories.find(c => c.id === +b.dataset.cat), draw));
       drawRecurring(view.querySelector('#recurring'));
+      drawIdeas(view.querySelector('#ideas'), view.querySelector('#idea-add'));
       drawPush(view.querySelector('#push'));
     };
     draw();

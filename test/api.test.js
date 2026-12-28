@@ -471,3 +471,15 @@ test('a new version is announced once to every phone, with what changed since th
   const cfgRes = await (await call('/api/config')).json();
   assert.ok(cfgRes.whatsNew.length >= 1 && cfgRes.whatsNew[0].lines.length);
 });
+
+test('ideas for the app: a third list, longer lines, kept out of the reminder', async () => {
+  const { cookie } = await login();
+  db.exec('DELETE FROM list_items');
+  const long = 'Que el resumen mensual muestre cuánto se gastó en dólares además de pesos, '.repeat(3).trim();
+  const added = await (await call('/api/items', { method: 'POST', cookie, body: { list: 'ideas', text: `${long}\nModo oscuro` } })).json();
+  assert.deepEqual(added.map(i => i.text), [long, 'Modo oscuro']);
+  assert.equal((await call('/api/items', { method: 'POST', cookie, body: { list: 'compras', text: long } })).status, 400);
+  assert.deepEqual((await (await call('/api/items?list=ideas', { cookie })).json()).map(i => i.text).sort(), [long, 'Modo oscuro'].sort());
+  pushed.length = 0;
+  assert.deepEqual(await app.remind(), []);
+});

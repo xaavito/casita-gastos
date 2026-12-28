@@ -131,6 +131,23 @@ const MIGRATIONS = [
      skip INTEGER NOT NULL DEFAULT 0,
      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
    );`,
+  /* A third list, ideas for the app: SQLite cannot change a CHECK, so the table is rebuilt with the same rows */
+  `CREATE TABLE list_items_new (
+     id INTEGER PRIMARY KEY,
+     list TEXT NOT NULL CHECK (list IN ('compras', 'tareas', 'ideas')),
+     text TEXT NOT NULL,
+     created_by TEXT NOT NULL,
+     created_at TEXT NOT NULL DEFAULT (datetime('now')),
+     done_by TEXT,
+     done_at TEXT,
+     expense_id INTEGER REFERENCES expenses(id) ON DELETE SET NULL,
+     billed INTEGER NOT NULL DEFAULT 0
+   );
+   INSERT INTO list_items_new SELECT id, list, text, created_by, created_at, done_by, done_at, expense_id, billed FROM list_items;
+   DROP TABLE list_items;
+   ALTER TABLE list_items_new RENAME TO list_items;
+   CREATE INDEX list_items_open ON list_items (list, done_at);
+   CREATE INDEX list_items_expense ON list_items (expense_id);`,
 ];
 
 export function openDb(path) {

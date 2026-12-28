@@ -1,5 +1,14 @@
 {
-  "0.8.0": ["Cuando sale una versión nueva te llega un aviso con lo que trae. Tocalo y la app se actualiza sola."],
-  "0.7.0": ["Alexa: \"pedile a la casita que anote leche\", \"qué falta comprar\" o \"que cargue cinco mil de súper\"."],
-  "0.6.0": ["En Listas podés escribir o pegar una lista entera, un ítem por renglón."]
+  "0.9.0": [
+    "En Ajustes hay una lista de ideas para la app: anoten lo que se les ocurra mejorar o agregar."
+  ],
+  "0.8.0": [
+    "Cuando sale una versión nueva te llega un aviso con lo que trae. Tocalo y la app se actualiza sola."
+  ],
+  "0.7.0": [
+    "Alexa: \"pedile a la casita que anote leche\", \"qué falta comprar\" o \"que cargue cinco mil de súper\"."
+  ],
+  "0.6.0": [
+    "En Listas podés escribir o pegar una lista entera, un ítem por renglón."
+  ]
 }

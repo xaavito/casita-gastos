@@ -65,7 +65,8 @@ home network ──HTTP──> nginx casa.lan :80 (LAN allow list) ──┘
   month or year mode, a set of series keys (`c<categoryId>`, or `s<service>` for luz/gas/agua whether imported or
   typed) and a payer, kept in `localStorage` (`casa.filters`). Year over year only compares months that have data
   in both years, per category too.
-- `list_items`: the shared Compras and Tareas lists (`list`), with `created_by`, and `done_by`/`done_at` set by
+- `list_items`: the shared Compras and Tareas lists, plus Ideas for the app (shown in Ajustes, lines up to 400 letters, left
+  out of the reminder and of Alexa) (`list`), with `created_by`, and `done_by`/`done_at` set by
   whoever checks an item. `POST /api/items` takes one item per line (bullets and numbering dropped, so a
   pasted list works) and answers the created items as an array. A checked Compras item stays "to bill" until it is tied to an expense (`POST
   /api/expenses` with `items: [ids]`, several items in one expense) or let go without one (`POST
