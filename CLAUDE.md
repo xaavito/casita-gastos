@@ -66,7 +66,8 @@ home network ──HTTP──> nginx casa.lan :80 (LAN allow list) ──┘
   typed) and a payer, kept in `localStorage` (`casa.filters`). Year over year only compares months that have data
   in both years, per category too.
 - `list_items`: the shared Compras and Tareas lists (`list`), with `created_by`, and `done_by`/`done_at` set by
-  whoever checks an item. A checked Compras item stays "to bill" until it is tied to an expense (`POST
+  whoever checks an item. `POST /api/items` takes one item per line (bullets and numbering dropped, so a
+  pasted list works) and answers the created items as an array. A checked Compras item stays "to bill" until it is tied to an expense (`POST
   /api/expenses` with `items: [ids]`, several items in one expense) or let go without one (`POST
   /api/items/billed`); both set `billed`. Deleting the expense sends its items back to "to bill", and an item in
   an expense cannot be unchecked. `GET /api/items` returns open items, the ones to bill and the last 14 days of

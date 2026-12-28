@@ -296,6 +296,13 @@ export function createApp(cfg = config) {
     if (!text || text.length > 120) throw fail(400, 'Escribí qué hay que anotar (hasta 120 letras)');
     return text;
   };
+  /* one item per line; list bullets and numbering are dropped */
+  const itemLines = t => {
+    const lines = String(t ?? '').split(/\r?\n/).map(l => l.replace(/^\s*(?:[-*•·–]|\d+[.)])\s+/, '').trim()).filter(Boolean);
+    if (!lines.length) throw fail(400, 'Escribí qué hay que anotar (hasta 120 letras)');
+    if (lines.length > 100) throw fail(400, 'Hasta 100 renglones por vez');
+    return lines.map(itemText);
+  };
   const itemIds = ids => {
     if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every(Number.isInteger)) throw fail(400, 'Ítems inválidos');
     return ids;
@@ -504,11 +511,14 @@ export function createApp(cfg = config) {
         OR done_at >= datetime('now', '-14 days')) ORDER BY done_at IS NOT NULL, coalesce(done_at, created_at) DESC, id DESC`).all(list);
     },
 
+    /* answers the created items in the order written; inserted last line first so the list shows them that way */
     'POST /api/items': async (req, res, user) => {
       const b = await readJson(req);
       if (!LISTS.has(b.list)) throw fail(400, 'Lista inválida');
-      const { lastInsertRowid: id } = db.prepare('INSERT INTO list_items (list, text, created_by) VALUES (?, ?, ?)').run(b.list, itemText(b.text), user.email);
-      return db.prepare(`${ITEM_SELECT} WHERE id = ?`).get(id);
+      const lines = itemLines(b.text);
+      const insert = db.prepare('INSERT INTO list_items (list, text, created_by) VALUES (?, ?, ?)');
+      const ids = inTx(() => lines.toReversed().map(text => Number(insert.run(b.list, text, user.email).lastInsertRowid)));
+      return ids.toReversed().map(id => db.prepare(`${ITEM_SELECT} WHERE id = ?`).get(id));
     },
 
     /* done: true records who checked it; unchecking is refused once it is part of an expense */

@@ -826,9 +826,9 @@ const VIEWS = {
       view.innerHTML = `<div class="lists">
         <div class="seg" id="l-which"><button data-l="compras" class="${list === 'compras' ? 'on' : ''}">🛒 Compras</button>
           <button data-l="tareas" class="${list === 'tareas' ? 'on' : ''}">✅ Tareas</button></div>
-        <form class="additem" id="l-add"><input class="in" id="l-text" maxlength="120" autocomplete="off" enterkeyhint="done"
-          placeholder="${list === 'compras' ? 'Anotá algo para comprar' : 'Anotá algo para hacer'}" value="${esc(typed)}">
-          <button class="btn">Anotar</button></form>
+        <form class="additem" id="l-add"><textarea class="in" id="l-text" rows="1" maxlength="6000" autocomplete="off"
+          placeholder="${list === 'compras' ? 'Qué comprar' : 'Qué hacer'}, uno por renglón">${esc(typed)}</textarea>
+          <button class="btn" id="l-go">Anotar</button></form>
         ${pending.length ? pending.map(row).join('') : `<div class="empty">${list === 'compras' ? 'No falta comprar nada' : 'No hay nada pendiente'} 🎉</div>`}
         ${tobill.length ? `<div class="card tobill"><h2>Comprado, falta cargar el gasto</h2>
           <div class="small mute">Tildá lo que se pagó junto y se carga como un solo gasto.</div>
@@ -838,12 +838,24 @@ const VIEWS = {
             <button class="btn ghost" id="l-skip" ${chosen.length ? '' : 'disabled'}>Ya está pago, no cargar</button></div></div>` : ''}
         ${done.length ? `<details class="donebox"><summary>${list === 'compras' ? 'Comprado' : 'Hecho'} en las últimas dos semanas (${done.length})</summary>${done.map(row).join('')}</details>` : ''}</div>`;
       view.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { list = b.dataset.l; localStorage.setItem('casa.list', list); view.querySelector('#l-text').value = ''; load(); });
-      view.querySelector('#l-add').onsubmit = async e => {
+      const form = view.querySelector('#l-add'), inp = view.querySelector('#l-text'), go = view.querySelector('#l-go');
+      const fit = () => {
+        inp.style.height = 'auto'; inp.style.height = `${inp.scrollHeight + 2}px`;
+        const n = inp.value.split('\n').filter(l => l.trim()).length;
+        go.textContent = n > 1 ? `Anotar ${n}` : 'Anotar';
+      };
+      inp.oninput = fit; fit();
+      /* on a phone Enter starts a new line and the button sends; with a keyboard Enter sends, Shift+Enter breaks the line */
+      inp.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); form.requestSubmit(); } };
+      form.onsubmit = async e => {
         e.preventDefault();
-        const inp = view.querySelector('#l-text'), text = inp.value.trim();
+        const text = inp.value.trim();
         if (!text) return;
-        try { await api('/api/items', { method: 'POST', body: { list, text } }); inp.value = ''; await load(); view.querySelector('#l-text').focus(); }
-        catch (err) { toast(err.message, true); }
+        try {
+          const added = await api('/api/items', { method: 'POST', body: { list, text } });
+          inp.value = ''; await load(); view.querySelector('#l-text').focus();
+          if (added.length > 1) toast(`Anotados ${added.length}`);
+        } catch (err) { toast(err.message, true); }
       };
       view.querySelectorAll('.li').forEach(r => {
         const item = items.find(i => i.id === +r.dataset.id);

@@ -65,7 +65,7 @@ Then it kept growing:
 - **Blue dollar rate** of the expense date, stored with every expense and shown small next to the amount.
 - **Utility bills typed by hand**: picking Luz, Gas or Agua asks for the bill's period, consumption,
   fixed and variable charge and taxes (IVA, municipal, ARBA). They feed the bills dashboard.
-- **Shopping and to-do lists**, shared: either person adds, checking an item records who did it. Bought
+- **Shopping and to-do lists**, shared: either person adds (one item or a whole pasted list, one per line), checking an item records who did it. Bought
   items wait to be billed; several of them (ten things from the supermarket) become one expense with
   the note already filled in, or are marked as already paid.
 - **Repeating expenses**: tick "repeats every month" and it is added on the same day each month (clamped to

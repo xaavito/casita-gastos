@@ -171,7 +171,7 @@ test('lists: anyone adds, the check records who did it, and lists stay apart', a
   const ana = (await login('a@test.com')).cookie, beto = (await login('b@test.com')).cookie;
   assert.equal((await call('/api/items', { method: 'POST', cookie: ana, body: { list: 'otra', text: 'x' } })).status, 400);
   assert.equal((await call('/api/items', { method: 'POST', cookie: ana, body: { list: 'tareas', text: '  ' } })).status, 400);
-  const tarea = await (await call('/api/items', { method: 'POST', cookie: ana, body: { list: 'tareas', text: 'Cambiar foco' } })).json();
+  const [tarea] = await (await call('/api/items', { method: 'POST', cookie: ana, body: { list: 'tareas', text: 'Cambiar foco' } })).json();
   assert.equal(tarea.created_by, 'a@test.com');
   const done = await (await call(`/api/items/${tarea.id}`, { method: 'PUT', cookie: beto, body: { done: true } })).json();
   assert.equal(done.done_by, 'b@test.com');
@@ -182,10 +182,24 @@ test('lists: anyone adds, the check records who did it, and lists stay apart', a
   assert.equal(undone.done_by, null);
 });
 
+test('a pasted shopping list becomes one item per line, bullets dropped, in the order written', async () => {
+  const { cookie } = await login();
+  db.exec('DELETE FROM list_items');
+  const text = 'Lechuga francesa 1 planta\n\n- Tomate perita 1 kilo\r\n• Pepino 1/2 kilo\n  2. paltas 2\nmaple de huevos  \n';
+  const added = await (await call('/api/items', { method: 'POST', cookie, body: { list: 'compras', text } })).json();
+  const want = ['Lechuga francesa 1 planta', 'Tomate perita 1 kilo', 'Pepino 1/2 kilo', 'paltas 2', 'maple de huevos'];
+  assert.deepEqual(added.map(i => i.text), want);
+  const shown = await (await call('/api/items?list=compras', { cookie })).json();
+  assert.deepEqual(shown.map(i => i.text), want);
+  const tooLong = 'ok\n' + 'x'.repeat(121);
+  assert.equal((await call('/api/items', { method: 'POST', cookie, body: { list: 'compras', text: tooLong } })).status, 400);
+  assert.equal(db.prepare('SELECT count(*) n FROM list_items').get().n, 5);
+});
+
 test('several bought items become one expense, and go back to pending if it is deleted', async () => {
   const { cookie } = await login();
   const cats = await (await call('/api/categories', { cookie })).json();
-  const add = async text => (await (await call('/api/items', { method: 'POST', cookie, body: { list: 'compras', text } })).json()).id;
+  const add = async text => (await (await call('/api/items', { method: 'POST', cookie, body: { list: 'compras', text } })).json())[0].id;
   const ids = [await add('leche'), await add('pan'), await add('yerba')];
   const open = await add('no comprado');
   for (const id of ids) await call(`/api/items/${id}`, { method: 'PUT', cookie, body: { done: true } });

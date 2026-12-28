@@ -152,7 +152,9 @@ iframe.services { width: 100%; border: 0; height: calc(100vh - 150px); display: 
 .lists { max-width: 760px }
 .lists #l-which { margin-bottom: 12px }
 .additem { display: flex; gap: 8px; margin-bottom: 14px }
-.additem .btn { width: auto; padding: 11px 18px }
+.additem { align-items: flex-end }
+.additem textarea { resize: none; overflow: hidden; max-height: 50vh; line-height: 1.4; font-family: inherit }
+.additem .btn { width: auto; padding: 11px 18px; white-space: nowrap }
 .li { cursor: default }
 .li [data-edit] { cursor: pointer; min-width: 0 }
 .check { width: 28px; height: 28px; flex: none; border-radius: 50%; border: 2px solid #cbd5e1; background: #fff; color: #fff;

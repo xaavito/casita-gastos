@@ -3,6 +3,10 @@
 Versions are git tags (`v0.1.0`, ...). The running version shows at the bottom of Ajustes and in `GET /api/config`.
 Earlier versions were tagged after the fact, on the commit that closed each stage.
 
+## 0.6.0 (2026-12-28)
+
+- feat: a whole shopping list can be written or pasted at once, one item per line; bullets and numbers are dropped
+
 ## 0.5.3 (2026-12-26)
 
 - fix: a new version reaches the phones on the next open, instead of up to 4 hours later from the browser cache
