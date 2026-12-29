@@ -99,7 +99,7 @@ home network ──HTTP──> nginx casa.lan :80 (LAN allow list) ──┘
   (exact merchant, then its first word, then keyword guesses) and an import key; `POST /api/import/card` loads the
   ticked lines with `method = 'credito'` and `import_key` (unique, so nothing loads twice) and saves every
   merchant's category, note and skip. Every line is dated on the statement's debit date (the first header date after the closing), so it counts in the month it is paid.
-  Formats: ICBC Visa and Banco Provincia Visa share the Prisma layout (`card()`; `BANKS` names the bank by a mark in
+  Formats: ICBC Visa, Banco Provincia Visa and Banco Ciudad Visa share the Prisma layout (Ciudad: closing from "CIERRE ACTUAL", fee and taxes in `CIUDAD_TAX`) (`card()`; `BANKS` names the bank by a mark in
   the text, and the card is `<bank> <last 4>` from "Tarjeta NNNN Total Consumos"). Banco Provincia Mastercard has its
   own (`mastercard()`: dates like `28-Nov-25`, interest and taxes only in the summary block, identified by the
   account's last 4). The card name prefixes every import key, which keeps each card's installments apart, and

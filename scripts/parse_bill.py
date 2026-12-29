@@ -68,7 +68,9 @@ LINE = re.compile(r'(\d\d)\.(\d\d)\.(\d\d) +(\d{6})[*A-Z]? +(.+?) +(?:(?:C\.|Cuo
 # ICBC prints the base and then the tax; Provincia only the stamp tax, after a "$"
 TAX = re.compile(r'(\d\d)\.(\d\d)\.(\d\d) ((?:IIBB|IVA|DB\.RG|IMP)[^\n]*?) {2,}([\d.]+,\d\d) +[\d.]+,\d\d'
                  r'|(\d\d)\.(\d\d)\.(\d\d) +(IMPUESTO DE SELLOS) +\$ +([\d.]+,\d\d)')
-BANKS = [('ICBC', 'ICBC Visa'), ('Provincia NET', 'Provincia Visa')]
+# Banco Ciudad prints the charge and its taxes one per line, the amount last (the base, when shown, comes before it)
+CIUDAD_TAX = re.compile(r'^ *(\d\d)\.(\d\d)\.(\d\d) {2,}((?:DB IVA|COM\.ADM|IIBB|IVA|DB\.RG|IMP)[^\n]*?) +([\d.]+,\d\d) *$', re.M)
+BANKS = [('ICBC', 'ICBC Visa'), ('Provincia NET', 'Provincia Visa'), ('bancociudad', 'Ciudad Visa')]
 
 
 def card(t):
@@ -89,10 +91,14 @@ def card(t):
                               cuota=int(c) if c else None, cuotas=int(n) if n else None,
                               amount=None if in_usd else num(ars), usd=num(ars) if in_usd else None))
     taxes = [(f'20{m[2]}-{m[1]}-{m[0]}', num(m[4])) for m in ((g[:5] if g[0] else g[5:]) for g in TAX.findall(t))]
+    if 'bancociudad' in t:
+        taxes = [(f'20{yy}-{mm}-{dd}', num(a)) for dd, mm, yy, _, a in CIUDAD_TAX.findall(t)]
     if not lines:
         return None
     dates = [x['date'] for x in lines] + [x[0] for x in taxes]
     closing = max(dates)
+    if (cierre := re.search(r'CIERRE ACTUAL: *(\d\d) (\w{3}) (\d\d)\b', t)) and cierre[2].lower() in MONTHS:
+        closing = f'20{cierre[3]}-{MONTHS[cierre[2].lower()]:02d}-{cierre[1]}'
     # header dates (due, closing, previous and next ones) come scrambled; the due date is the first one after the closing
     header = sorted(f'20{y}-{MONTHS[m.lower()]:02d}-{d}' for d, m, y in re.findall(r'\b(\d\d) (Ene|Feb|Mar|Abr|May|Jun|Jul|Ago|Sep|Set|Oct|Nov|Dic) (\d\d)\b', t))
     due = next((x for x in header if x > closing), None)

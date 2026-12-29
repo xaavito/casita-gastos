@@ -3,6 +3,10 @@
 Versions are git tags (`v0.1.0`, ...). The running version shows at the bottom of Ajustes and in `GET /api/config`.
 Earlier versions were tagged after the fact, on the commit that closed each stage.
 
+## 0.11.1 (2026-12-29)
+
+- fix: Banco Ciudad Visa statements take the printed closing and due dates (the whole statement counts on the due date) and include the account fee and its taxes
+
 ## 0.11.0 (2026-12-29)
 
 - feat: Ajustes is split into two tabs, Configuración for the app settings and Developer for the ideas list and what's new; version pushes open the Developer tab
