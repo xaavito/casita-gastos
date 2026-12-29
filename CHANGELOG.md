@@ -3,6 +3,10 @@
 Versions are git tags (`v0.1.0`, ...). The running version shows at the bottom of Ajustes and in `GET /api/config`.
 Earlier versions were tagged after the fact, on the commit that closed each stage.
 
+## 0.11.0 (2026-12-29)
+
+- feat: Ajustes is split into two tabs, Configuración for the app settings and Developer for the ideas list and what's new; version pushes open the Developer tab
+
 ## 0.10.0 (2026-12-29)
 
 - feat: every expense says in small grey text whether it counts in this month, next month or another one, in the list and in its detail

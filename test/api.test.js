@@ -461,7 +461,7 @@ test('a new version is announced once to every phone, with what changed since th
   const msg = decrypt(Buffer.from(pushed[0].init.body), ua, auth);
   assert.equal(msg.title, 'Casa 1.3.0: hay novedades');
   assert.equal(msg.body, 'alexa\nlistas');
-  assert.equal(msg.url, '/#/ajustes');
+  assert.equal(msg.url, '/#/ajustes/dev');
   await app.announceVersion('1.3.0', notes);
   await app.announceVersion('1.1.0', notes);
   assert.equal(pushed.length, 1);

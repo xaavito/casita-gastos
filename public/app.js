@@ -128,9 +128,9 @@ async function route() {
   if (!state.me) return;
   destroyCharts();
   clearInterval(state.poll);
-  const tab = location.hash.replace('#/', '') || 'cargar';
+  const [tab = 'cargar', sub] = location.hash.replace('#/', '').split('/').filter(Boolean);
   const view = shell(TABS.some(t => t[0] === tab) ? tab : 'cargar');
-  try { await (VIEWS[tab] ?? VIEWS.cargar)(view); }
+  try { await (VIEWS[tab] ?? VIEWS.cargar)(view, sub); }
   catch (e) { if (state.me) view.innerHTML = `<div class="empty">No se pudo cargar: ${esc(e.message)}</div>`; }
 }
 
@@ -974,32 +974,37 @@ const VIEWS = {
     view.innerHTML = '<iframe class="services" src="/servicios.html" title="Servicios"></iframe>';
   },
 
-  async ajustes(view) {
+  async ajustes(view, sub) {
+    const dev = sub === 'dev';
     const draw = () => {
-      view.innerHTML = `
+      const appTab = `
         <div class="card row">${state.me.picture ? `<img src="${esc(state.me.picture)}" width="40" height="40" style="border-radius:50%" alt="" referrerpolicy="no-referrer">` : '<span style="font-size:30px">🙂</span>'}
           <div class="grow"><b>${esc(state.me.name)}</b><div class="small mute">${esc(state.me.email)}</div></div>
           <button class="link" id="logout">Salir</button></div>
         <div class="card" id="push"></div>
         <div class="card"><h2>Gastos que se repiten</h2><div id="recurring"><div class="small mute">Cargando…</div></div></div>
+        <div class="card"><div class="row" style="margin-bottom:6px"><h2 class="grow" style="margin:0">Categorías</h2>
+          <button class="link" id="newcat">+ Nueva</button></div>
+          ${categoryItems()}</div>`;
+      const devTab = `
         <div class="card"><h2>💡 Ideas para la app</h2>
           <div class="small mute" style="margin:-4px 0 10px">Lo que se les ocurra mejorar o agregar. Una por renglón; se tilda cuando ya está hecha.</div>
           <form class="additem" id="idea-add"><textarea class="in" id="idea-text" rows="1" maxlength="4000" placeholder="Una idea por renglón"></textarea>
             <button class="btn">Anotar</button></form>
           <div id="ideas"><div class="small mute">Cargando…</div></div></div>
-        <div class="card"><div class="row" style="margin-bottom:6px"><h2 class="grow" style="margin:0">Categorías</h2>
-          <button class="link" id="newcat">+ Nueva</button></div>
-          ${categoryItems()}</div>
         ${state.whatsNew?.length ? `<div class="card"><h2>Novedades</h2>${state.whatsNew.map(w => `<div class="small" style="margin-top:8px">
           <b>v${esc(w.version)}</b>${w.version === state.version ? ' <span class="mute">(la que tenés)</span>' : ''}
-          <ul style="margin:4px 0 0;padding-left:18px">${w.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`).join('')}</div>` : ''}
+          <ul style="margin:4px 0 0;padding-left:18px">${w.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`).join('')}</div>` : ''}`;
+      view.innerHTML = `
+        <div class="seg settabs"><a href="#/ajustes" class="${dev ? '' : 'on'}">⚙️ Configuración</a><a href="#/ajustes/dev" class="${dev ? 'on' : ''}">🛠️ Developer</a></div>
+        ${dev ? devTab : appTab}
         <p class="small mute" style="text-align:center">Casa · ${state.users.map(u => esc(u.name)).join(' y ')}</p>
         ${state.version ? `<p class="mute" style="text-align:center;font-size:11px;opacity:.6;margin-top:-8px">v${esc(state.version)}</p>` : ''}`;
+      if (dev) { drawIdeas(view.querySelector('#ideas'), view.querySelector('#idea-add')); return; }
       view.querySelector('#logout').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); state.me = null; location.hash = ''; renderLogin(); };
       view.querySelector('#newcat').onclick = () => editCategory(null, draw);
       view.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => editCategory(state.categories.find(c => c.id === +b.dataset.cat), draw));
       drawRecurring(view.querySelector('#recurring'));
-      drawIdeas(view.querySelector('#ideas'), view.querySelector('#idea-add'));
       drawPush(view.querySelector('#push'));
     };
     draw();

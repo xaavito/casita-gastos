@@ -74,7 +74,7 @@ export function createApp(cfg = config) {
       .sort((a, b) => newer(a, b) ? -1 : 1).flatMap(v => whatsNew[v]);
     if (!lines.length) { log.log(`version ${version}: nothing new for users, no announcement`); return []; }
     log.log(`version ${version}: announcing to every phone`);
-    return push.toAll({ title: `Casa ${version}: hay novedades`, body: lines.slice(0, 4).join('\n'), url: '/#/ajustes', tag: 'version' });
+    return push.toAll({ title: `Casa ${version}: hay novedades`, body: lines.slice(0, 4).join('\n'), url: '/#/ajustes/dev', tag: 'version' });
   };
   if (cfg.announce !== false) announceVersion().catch(e => log.warn(`version announcement failed: ${e.message}`));
   const upsertUser = db.prepare(`INSERT INTO users (email, name, picture, last_login) VALUES (?, ?, ?, datetime('now'))

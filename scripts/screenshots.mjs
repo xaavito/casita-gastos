@@ -72,6 +72,7 @@ try {
   await click(['[data-l="tareas"]']); await sleep(800); await js(`document.querySelector('details.donebox')?.setAttribute('open', '')`); await shot('mobile-tareas');
   await click(['[data-l="compras"]']); await sleep(500);
   await go('#/ajustes'); await sleep(800); await shot('mobile-ajustes');
+  await go('#/ajustes/dev'); await sleep(800); await shot('mobile-ajustes-dev');
   // desktop
   await view(1440, 1000, 1);
   await go('#/cargar'); await shot('desktop-cargar');

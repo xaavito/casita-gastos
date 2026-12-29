@@ -1,4 +1,7 @@
 {
+  "0.11.0": [
+    "Ajustes tiene dos solapas: Configuración (avisos, gastos que se repiten, categorías) y Developer (ideas para la app y novedades)."
+  ],
   "0.10.0": [
     "Cada gasto dice en chiquito si es del mes actual o del próximo (lo de la tarjeta se cuenta el mes en que se paga).",
     "Al cargar el resumen de la tarjeta en la compu, el detalle y la categoría quedan alineados."

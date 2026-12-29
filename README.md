@@ -21,9 +21,9 @@ running shows at the bottom of Settings, and [CHANGELOG.md](CHANGELOG.md) lists 
 | --- | --- | --- | --- |
 | ![Month](docs/screenshots/mobile-resumen-mes.png) | ![Year](docs/screenshots/mobile-resumen-anio.png) | ![Bills](docs/screenshots/mobile-servicios.png) | ![Shopping](docs/screenshots/mobile-listas.png) |
 
-| To-do list | Settings: reminders and repeating expenses |
-| --- | --- |
-| ![To-do](docs/screenshots/mobile-tareas.png) | ![Settings](docs/screenshots/mobile-ajustes.png) |
+| To-do list | Settings: reminders and repeating expenses | Settings, Developer tab: ideas and what's new |
+| --- | --- | --- |
+| ![To-do](docs/screenshots/mobile-tareas.png) | ![Settings](docs/screenshots/mobile-ajustes.png) | ![Developer](docs/screenshots/mobile-ajustes-dev.png) |
 
 ![Desktop, year over year](docs/screenshots/desktop-resumen-anio.png)
 
