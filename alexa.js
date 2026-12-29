@@ -138,7 +138,7 @@ export function createAlexaHandler({ skillId, users, verify, log, addItems, addE
     const { request, session, context } = body;
     if (Math.abs(Date.now() - Date.parse(request?.timestamp)) > MAX_SKEW_MS) throw Object.assign(new Error('stale request'), { status: 400 });
     const appId = context?.System?.application?.applicationId ?? session?.application?.applicationId;
-    if (!skillId || appId !== skillId) throw Object.assign(new Error('unknown skill'), { status: 403 });
+    if (!skillId || appId !== skillId) throw Object.assign(new Error(`unknown skill ${appId}`), { status: 403 });
     if (request.type === 'SessionEndedRequest') return { version: '1.0', response: {} };
     const amazonUser = context?.System?.user?.userId ?? session?.user?.userId;
     const user = users.get(amazonUser);
