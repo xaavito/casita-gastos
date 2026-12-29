@@ -25,6 +25,13 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const money = (n, d = 0) => '$' + Number(n).toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d });
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const monthLabel = m => `${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}`;
+/* Which month an expense counts in, next to today's: card statements land on the debit date, often next month */
+const monthTag = date => {
+  if (!date) return '';
+  const now = today(), d = (+date.slice(0, 4) - +now.slice(0, 4)) * 12 + (+date.slice(5, 7) - +now.slice(5, 7));
+  return d === 0 ? 'Gasto del mes actual' : d === 1 ? 'Gasto del mes próximo' : d === -1 ? 'Gasto del mes pasado'
+    : `Gasto de ${MONTHS[+date.slice(5, 7) - 1].toLowerCase()}${date.slice(0, 4) === now.slice(0, 4) ? '' : ` ${date.slice(0, 4)}`}`;
+};
 const shortMonth = m => `${MONTHS[+m.slice(5) - 1].slice(0, 3)} ${m.slice(2, 4)}`;
 const addMonths = (m, k) => { const d = new Date(+m.slice(0, 4), +m.slice(5) - 1 + k, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const sum = a => a.reduce((s, x) => s + x, 0);
@@ -153,7 +160,8 @@ function expenseForm(el, exp, onSaved, preset = null) {
       <span class="small mute" id="f-per"></span></div>
     ${exp?.recurring_id ? '<div class="fromlist">🔁 Se repite todos los meses. El monto o el día de los próximos se cambian en Ajustes.</div>' : ''}
     <div class="grid2" style="gap:0 12px">
-      <div><label class="f" for="f-date" id="f-date-l">Fecha</label><input class="in" type="date" id="f-date" value="${v.date}"></div>
+      <div><label class="f" for="f-date" id="f-date-l">Fecha</label><input class="in" type="date" id="f-date" value="${v.date}">
+        <div class="monthtag" id="f-month">${monthTag(v.date)}</div></div>
       <div><label class="f" for="f-note">Detalle (opcional)</label><input class="in" id="f-note" maxlength="300" placeholder="ej. verdulería" value="${esc(exp?.note ?? preset?.note ?? '')}"></div>
     </div>
     ${exp ? '' : `<label class="repeat" id="f-repeat-l"><input type="checkbox" id="f-repeat"> <span><b>Se repite todos los meses</b>
@@ -189,6 +197,8 @@ function expenseForm(el, exp, onSaved, preset = null) {
     box.querySelector('#f-newcat').onclick = () => editCategory(null, saved => { v.category_id = saved.id; drawCats(); });
     paint();
   };
+  const dateIn = el.querySelector('#f-date'), syncMonth = () => { el.querySelector('#f-month').textContent = monthTag(dateIn.value); };
+  dateIn.addEventListener('input', syncMonth); dateIn.addEventListener('change', syncMonth);
   el.querySelector('#f-mng').onclick = () => manageCategories(drawCats);
   /* Service categories (luz, gas, agua) ask for the bill's details */
   const bill = { ...(exp?.details ?? {}) };
@@ -306,7 +316,8 @@ function itemHtml(e) {
   return `<button class="item" data-id="${e.id}">
     <span class="emo" style="background:${c.color}1f">${c.emoji}</span>
     <span class="grow"><div class="t">${esc(e.note || c.name)}</div>
-      <div class="s">${e.items ? '🛒 ' : ''}${e.recurring_id ? '🔁 ' : ''}${esc(c.name)}${e.details ? ` · ${shortDate(e.details.desde)} → ${shortDate(e.details.hasta)}` : ''} · pagó ${esc(userName(e.paid_by))}${e.method ? ` · ${METHODS[e.method][0]} ${esc(e.card ? cardName(e.card) : methodLabel(e))}` : ''}</div></span>
+      <div class="s">${e.items ? '🛒 ' : ''}${e.recurring_id ? '🔁 ' : ''}${esc(c.name)}${e.details ? ` · ${shortDate(e.details.desde)} → ${shortDate(e.details.hasta)}` : ''} · pagó ${esc(userName(e.paid_by))}${e.method ? ` · ${METHODS[e.method][0]} ${esc(e.card ? cardName(e.card) : methodLabel(e))}` : ''}</div>
+      <div class="monthtag">${monthTag(e.date)}</div></span>
     <span class="num amt"><b>${money(e.amount, 2)}</b>${e.blue ? `<small>US$ ${(e.amount / e.blue).toLocaleString('es-AR', { maximumFractionDigits: 0 })} · blue ${money(e.blue)}</small>` : ''}</span></button>`;
 }
 

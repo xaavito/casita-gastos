@@ -3,6 +3,11 @@
 Versions are git tags (`v0.1.0`, ...). The running version shows at the bottom of Ajustes and in `GET /api/config`.
 Earlier versions were tagged after the fact, on the commit that closed each stage.
 
+## 0.10.0 (2026-12-29)
+
+- feat: every expense says in small grey text whether it counts in this month, next month or another one, in the list and in its detail
+- fix: on a wide screen the card statement lines keep the note, category, tick and amount on one line
+
 ## 0.9.2 (2026-12-29)
 
 - fix: a deploy keeps the server's settings; it was rewriting them every time, which dropped the Alexa skill id and users
