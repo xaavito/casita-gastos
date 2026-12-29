@@ -203,6 +203,13 @@ export function createApp(cfg = config) {
 
   const MON = 'ene feb mar abr may jun jul ago sep oct nov dic'.split(' ');
   const r2 = n => Math.round(n * 100) / 100;
+  /* Water: each month's bill charges half the bimester, minus a free allowance of 1 m³ every 6 days (fits every AySA bill) */
+  function unitPrice(service, d) {
+    if (d.variable === null || !d.consumo) return null;
+    if (service !== 'agua') return r2(d.variable / d.consumo);
+    const billed = (d.consumo - Math.round((Date.parse(d.hasta) - Date.parse(d.desde)) / 86400000 / 6)) / 2;
+    return billed > 0 ? r2(d.variable / billed) : null;
+  }
   /* Same row shape that scripts/import-bills.js writes, so the services dashboard reads both alike */
   function syncBill(expenseId) {
     const number = `manual-${expenseId}`;
@@ -215,7 +222,7 @@ export function createApp(cfg = config) {
     const impuestos = d.fijo !== null && d.variable !== null ? r2(total - d.fijo - d.variable) : taxes.length ? r2(taxes.reduce((a, b) => a + b, 0)) : null;
     const row = { number, manual: true, mes: `${MON[+e.date.slice(5, 7) - 1]} ${e.date.slice(2, 4)}`, emision: e.date, venc: d.venc,
       total, fijo: d.fijo, variable: d.variable, impuestos, iva: d.iva, municipal: d.municipal, provincial: d.provincial, otros_imp: d.otros_imp,
-      consumo: e.service === 'agua' && d.consumo !== null ? d.consumo / 2 : d.consumo, periodo: `${d.desde} → ${d.hasta}`, p_unit: d.variable !== null && d.consumo ? r2(d.variable / d.consumo) : null, p_fijo: d.fijo };
+      consumo: e.service === 'agua' && d.consumo !== null ? d.consumo / 2 : d.consumo, periodo: `${d.desde} → ${d.hasta}`, p_unit: unitPrice(e.service, d), p_fijo: d.fijo };
     if (e.service === 'luz') Object.assign(row, { cat: d.tarifa ? `T1-${d.tarifa}` : null, subsidio: false });
     db.prepare('INSERT INTO bills (service, number, issued, total_cents, data) VALUES (?, ?, ?, ?, ?)')
       .run(e.service, number, e.date, e.amount_cents, JSON.stringify(row));
@@ -668,6 +675,7 @@ export function createApp(cfg = config) {
     }
   });
   runRecurring();
+  for (const { id } of db.prepare("SELECT id FROM expenses WHERE details IS NOT NULL").all()) syncBill(id);
   setInterval(() => { try { runRecurring(); } catch (e) { console.error(e); } }, 3600_000).unref();
   return { server, db, runRecurring, remind, announceVersion, stop: () => clearTimeout(reminder) };
 }

@@ -138,6 +138,13 @@ test('a service expense keeps its bill details, mirrors a bill and is not counte
 
   await call(`/api/expenses/${created.id}`, { method: 'DELETE', cookie });
   assert.equal((await (await call('/api/services', { cookie })).json()).luz.length, 0);
+
+  const agua = (await (await call('/api/categories', { cookie })).json()).find(c => c.service === 'agua');
+  const water = { desde: '2026-09-28', hasta: '2026-11-27', consumo: 70, fijo: 10962.8, variable: 69151.19 };
+  const w = await (await call('/api/expenses', { method: 'POST', cookie, body: { ...body, amount: 83798.45, category_id: agua.id, details: water } })).json();
+  const wb = (await (await call('/api/services', { cookie })).json()).agua.find(b => b.number === `manual-${w.id}`);
+  /* 70 m³ in 60 days: 10 free, 30 billed per month */
+  assert.deepEqual([wb.consumo, wb.p_unit], [35, 2305.04]);
 });
 
 test('each expense stores the blue dollar sell rate of its date, or the last one before a weekend', async () => {

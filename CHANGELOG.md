@@ -3,6 +3,10 @@
 Versions are git tags (`v0.1.0`, ...). The running version shows at the bottom of Ajustes and in `GET /api/config`.
 Earlier versions were tagged after the fact, on the commit that closed each stage.
 
+## 0.12.1 (2026-12-29)
+
+- fix: a water bill typed by hand showed half its price per m³ in Servicios; it now counts the monthly half of the bimester and the free allowance, like the imported bills, and existing ones are recalculated
+
 ## 0.12.0 (2026-12-29)
 
 - feat: the expense list filters by who paid (everyone or one of the two), next to the category and payment method filters
