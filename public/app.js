@@ -932,19 +932,22 @@ const VIEWS = {
 
   async gastos(view) {
     const list = await api(`/api/expenses?month=${state.month}`);
-    let filter = null, pay = null;
+    let filter = null, pay = null, who = null;
     const draw = () => {
-      const shown = list.filter(e => (!filter || e.category_id === filter) && payMatch(pay, e));
+      const shown = list.filter(e => (!filter || e.category_id === filter) && payMatch(pay, e) && (!who || e.paid_by === who));
       const pays = payOptions(list);
       const used = [...new Set(list.map(e => e.category_id))].map(cat).sort((a, b) => a.name.localeCompare(b.name));
       const byDay = Map.groupBy(shown, e => e.date);
       view.innerHTML = `
-        <div class="card"><div class="mute small">${filter ? esc(cat(filter).name) + ' · ' : ''}${pay ? esc(payLabel(pay)) + ' · ' : ''}${monthLabel(state.month)}</div>
+        <div class="card"><div class="mute small">${filter ? esc(cat(filter).name) + ' · ' : ''}${pay ? esc(payLabel(pay)) + ' · ' : ''}${who ? 'pagó ' + esc(userName(who)) + ' · ' : ''}${monthLabel(state.month)}</div>
           <div class="big">${money(sum(shown.map(e => e.amount)), 2)}</div>
           <div class="mute small">${shown.length} gastos${shown.length ? ' · tocá uno para editarlo o eliminarlo' : ''}</div></div>
         ${used.length > 1 ? `<div class="chips" style="margin:4px 0 6px">
           <button class="chip ${!filter ? 'on' : ''}" data-f="">Todas</button>
           ${used.map(c => `<button class="chip ${filter === c.id ? 'on' : ''}" style="--c:${c.color}" data-f="${c.id}">${c.emoji} ${esc(c.name)}</button>`).join('')}</div>` : ''}
+        <div class="small mute" style="margin:8px 2px 6px">Quién pagó</div><div class="chips" style="margin:0 0 6px">
+          <button class="chip ${!who ? 'on' : ''}" data-who="">Todos</button>
+          ${state.users.map(u => `<button class="chip ${who === u.email ? 'on' : ''}" data-who="${esc(u.email)}">${esc(u.name)}</button>`).join('')}</div>
         ${pays.length > 1 ? `<div class="small mute" style="margin:8px 2px 6px">Medio de pago</div><div class="chips" style="margin:0 0 6px">
           <button class="chip ${!pay ? 'on' : ''}" data-pay="">Cualquier medio</button>
           ${pays.map(([k, l]) => `<button class="chip ${pay === k ? 'on' : ''}" data-pay="${esc(k)}">${esc(l)}</button>`).join('')}</div>` : ''}
@@ -952,6 +955,7 @@ const VIEWS = {
           : `<div class="empty">No hay gastos en ${monthLabel(state.month)}.<br><br><a href="#/cargar">Cargar uno</a></div>`}`;
       view.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filter = b.dataset.f ? +b.dataset.f : null; draw(); });
       view.querySelectorAll('[data-pay]').forEach(b => b.onclick = () => { pay = b.dataset.pay || null; draw(); });
+      view.querySelectorAll('[data-who]').forEach(b => b.onclick = () => { who = b.dataset.who || null; draw(); });
       view.querySelectorAll('.item').forEach(b => b.onclick = () => editExpense(list.find(x => x.id === +b.dataset.id), route));
     };
     draw();

@@ -1,4 +1,7 @@
 {
+  "0.12.0": [
+    "En Gastos se puede filtrar por quién pagó: todos, uno o el otro."
+  ],
   "0.11.0": [
     "Ajustes tiene dos solapas: Configuración (avisos, gastos que se repiten, categorías) y Developer (ideas para la app y novedades)."
   ],
