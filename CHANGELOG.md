@@ -3,6 +3,10 @@
 Versions are git tags (`v0.1.0`, ...). The running version shows at the bottom of Ajustes and in `GET /api/config`.
 Earlier versions were tagged after the fact, on the commit that closed each stage.
 
+## 0.9.2 (2026-12-29)
+
+- fix: a deploy keeps the server's settings; it was rewriting them every time, which dropped the Alexa skill id and users
+
 ## 0.9.1 (2026-12-29)
 
 - fix: an Alexa request from another skill id is logged with that id, so a second skill or stage can be told apart
