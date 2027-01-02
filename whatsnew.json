@@ -1,4 +1,7 @@
 {
+  "0.13.1": [
+    "La app ya no se agranda al tocar un campo ni con los dedos, y no rebota: se maneja como una app."
+  ],
   "0.13.0": [
     "Al crear una categoría nueva, el emoji se elige solo según el nombre (se puede cambiar)."
   ],

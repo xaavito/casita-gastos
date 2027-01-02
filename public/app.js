@@ -1,6 +1,8 @@
 import { guessEmoji, parseAmount } from './lib.js';
 
 const $app = document.getElementById('app');
+/* iOS ignores user-scalable=no for pinch */
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
 const MONTHS = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
 const METHODS = { efectivo: ['💵', 'Efectivo'], debito: ['💳', 'Débito'], credito: ['💳', 'Crédito'], transferencia: ['🏦', 'Transferencia'], mercadopago: ['📱', 'Mercado Pago'] };
 /* Payment filter: a method ('m:efectivo'), every credit card ('tarjetas') or one statement card ('card:ICBC Visa 1234') */

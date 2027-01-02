@@ -3,6 +3,10 @@
 Versions are git tags (`v0.1.0`, ...). The running version shows at the bottom of Ajustes and in `GET /api/config`.
 Earlier versions were tagged after the fact, on the commit that closed each stage.
 
+## 0.13.1 (2027-01-02)
+
+- fix: the phone app behaves like an app instead of a web page: tapping a field no longer zooms in, pinch and double-tap zoom are off, the page no longer bounces or pulls to refresh, and long-pressing buttons and lists no longer selects text
+
 ## 0.13.0 (2027-01-02)
 
 - feat: a new category gets an emoji from its name (🥖 for Panadería, 🐶 for Mascotas...) instead of the generic tag, while typing and on the server when none is picked
