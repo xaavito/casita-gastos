@@ -3,3 +3,4 @@ data/
 .env
 CLAUDE.local.md
 __pycache__/
+*.local.json

@@ -268,8 +268,7 @@
                   "colectivo",
                   "tren",
                   "uber",
-                  "taxi",
-                  "nafta"
+                  "taxi"
                 ]
               }
             },
@@ -330,7 +329,9 @@
                   "el auto",
                   "coche",
                   "mecánico",
-                  "estacionamiento"
+                  "estacionamiento",
+                  "nafta",
+                  "combustible"
                 ]
               }
             },
@@ -370,6 +371,24 @@
                   "pan",
                   "facturas",
                   "la panadería"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Dietética",
+                "synonyms": [
+                  "la dietética"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Jardín",
+                "synonyms": [
+                  "el jardín",
+                  "plantas",
+                  "vivero"
                 ]
               }
             },

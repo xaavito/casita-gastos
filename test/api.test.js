@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../server.js';
-import { parseAmount } from '../public/lib.js';
+import { guessEmoji, parseAmount } from '../public/lib.js';
 import { createECDH, createDecipheriv, hkdfSync, randomBytes, verify, createPublicKey } from 'node:crypto';
 import { msUntilNext } from '../push.js';
 import { validCertUrl, createAlexaVerifier, spokenItems, checkChain } from '../alexa.js';
@@ -101,6 +101,22 @@ test('mutations require JSON content type', async () => {
   const { cookie } = await login();
   const r = await fetch(base + '/api/expenses', { method: 'POST', headers: { cookie, 'content-type': 'text/plain' }, body: '{}' });
   assert.equal(r.status, 415);
+});
+
+test('guessEmoji picks by keyword and falls back to the tag', () => {
+  assert.equal(guessEmoji('Panadería'), '🥖');
+  assert.equal(guessEmoji('Jardín de infantes'), '🎒'); /* before the garden */
+  assert.equal(guessEmoji('Jardín'), '🌱');
+  assert.equal(guessEmoji('Colectivo'), '🚌');
+  assert.equal(guessEmoji('Gastos varios'), '🏷️');
+});
+
+test('a new category without an emoji of its own gets one from its name', async () => {
+  const { cookie } = await login();
+  const add = async body => (await call('/api/categories', { method: 'POST', cookie, body })).json();
+  assert.equal((await add({ name: 'Dietética', emoji: '🏷️' })).emoji, '🌾');
+  assert.equal((await add({ name: 'Veterinaria' })).emoji, '🐶');
+  assert.equal((await add({ name: 'Verdulería del barrio', emoji: '🍎' })).emoji, '🍎');
 });
 
 test('parseAmount reads Argentine and plain formats', () => {

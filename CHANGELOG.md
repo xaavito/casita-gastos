@@ -3,6 +3,11 @@
 Versions are git tags (`v0.1.0`, ...). The running version shows at the bottom of Ajustes and in `GET /api/config`.
 Earlier versions were tagged after the fact, on the commit that closed each stage.
 
+## 0.13.0 (2027-01-02)
+
+- feat: a new category gets an emoji from its name (🥖 for Panadería, 🐶 for Mascotas...) instead of the generic tag, while typing and on the server when none is picked
+- feat: Alexa takes a household's own categories from a local file, files fuel under Auto, and knows Dietética and Jardín
+
 ## 0.12.1 (2026-12-29)
 
 - fix: a water bill typed by hand showed half its price per m³ in Servicios; it now counts the monthly half of the bimester and the free allowance, like the imported bills, and existing ones are recalculated

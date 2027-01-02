@@ -1,4 +1,4 @@
-import { parseAmount } from './lib.js';
+import { guessEmoji, parseAmount } from './lib.js';
 
 const $app = document.getElementById('app');
 const MONTHS = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
@@ -534,7 +534,14 @@ function editCategory(c, onDone) {
       <div style="margin-top:18px;display:grid;gap:8px"><button class="btn" id="c-save">Guardar</button>
       ${c ? `<button class="btn ghost" id="c-arch">${c.archived ? 'Volver a usar' : 'Archivar (no aparece al cargar)'}</button>` : ''}</div>`;
     el.querySelector('#x').onclick = close;
-    if (!c) el.querySelector('#c-name').focus();
+    if (!c) {
+      const nameIn = el.querySelector('#c-name'), emojiIn = el.querySelector('#c-emoji');
+      nameIn.focus();
+      /* The emoji follows the name until the user picks one */
+      let picked = false;
+      emojiIn.addEventListener('input', () => { picked = true; });
+      nameIn.addEventListener('input', () => { if (!picked) emojiIn.value = guessEmoji(nameIn.value); });
+    }
     const save = async archived => {
       try {
         const body = { name: el.querySelector('#c-name').value, emoji: el.querySelector('#c-emoji').value, color: el.querySelector('#c-color').value, archived };

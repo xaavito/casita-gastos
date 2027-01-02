@@ -1,5 +1,5 @@
 // Writes the skill's interaction model, the same for every Spanish locale. Usage: node alexa/build-model.mjs
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const LOCALES = ['es-US', 'es-MX', 'es-ES'];
 /* With and without the accent: Alexa may transcribe the voseo either way */
@@ -11,19 +11,26 @@ const CATEGORIES = [
   ['Comida afuera', ['delivery', 'comida', 'pedido', 'restaurante', 'comida afuera']],
   ['Chicos', ['los chicos', 'nene', 'nena', 'colegio']],
   ['Casa', ['la casa', 'hogar']],
-  ['Transporte', ['colectivo', 'tren', 'uber', 'taxi', 'nafta']],
+  ['Transporte', ['colectivo', 'tren', 'uber', 'taxi']],
   ['Salud', ['farmacia', 'médico', 'remedios']],
   ['Salidas', ['salida', 'cine', 'paseo']],
   ['Misc', ['varios', 'otros', 'otro', 'miscelánea']],
   ['Impuestos', ['impuesto']],
   ['Servicios', ['internet', 'celular', 'teléfono', 'streaming']],
-  ['Auto', ['el auto', 'coche', 'mecánico', 'estacionamiento']],
+  ['Auto', ['el auto', 'coche', 'mecánico', 'estacionamiento', 'nafta', 'combustible']],
   ['Limpieza', ['artículos de limpieza']],
   ['Verdulería', ['verdura', 'verduras', 'fruta', 'frutas', 'la verdulería']],
   ['Carnicería', ['carne', 'la carnicería']],
   ['Panadería', ['pan', 'facturas', 'la panadería']],
+  ['Dietética', ['la dietética']],
+  ['Jardín', ['el jardín', 'plantas', 'vivero']],
   ['Luz', []], ['Gas', []], ['Agua', []],
 ];
+
+/* A household's own categories (gitignored): {"remove": ["Chicos"], "add": [["Name", ["synonym"]]]} */
+const LOCAL = new URL('categories.local.json', import.meta.url);
+const local = existsSync(LOCAL) ? JSON.parse(readFileSync(LOCAL, 'utf8')) : null;
+if (local) CATEGORIES.splice(0, CATEGORIES.length, ...CATEGORIES.filter(([name]) => !local.remove?.includes(name)), ...(local.add ?? []));
 
 const model = {
   interactionModel: {
@@ -73,5 +80,5 @@ const model = {
   },
 };
 
-for (const locale of LOCALES) writeFileSync(new URL(`interactionModels/${locale}.json`, import.meta.url), JSON.stringify(model, null, 2) + '\n');
+for (const locale of LOCALES) writeFileSync(new URL(`interactionModels/${locale}${local ? '.local' : ''}.json`, import.meta.url), JSON.stringify(model, null, 2) + '\n');
 console.log(`wrote ${LOCALES.join(', ')}`);

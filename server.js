@@ -8,6 +8,7 @@ import { openDb } from './db.js';
 import { blueFor, createFx } from './fx.js';
 import { createPush, listsDigest, msUntilNext } from './push.js';
 import { createAlexaHandler, createAlexaVerifier } from './alexa.js';
+import { guessEmoji } from './public/lib.js';
 
 const ROOT = resolve(import.meta.dirname);
 const PUBLIC = join(ROOT, 'public');
@@ -313,7 +314,8 @@ export function createApp(cfg = config) {
     const name = String(b.name ?? '').trim();
     if (!name || name.length > 40) throw fail(400, 'Nombre inválido');
     const color = /^#[0-9a-f]{6}$/i.test(b.color ?? '') ? b.color : '#7f8c8d';
-    return [name, String(b.emoji ?? '').slice(0, 8), color];
+    const emoji = String(b.emoji ?? '').trim().slice(0, 8);
+    return [name, emoji && emoji !== '🏷️' ? emoji : guessEmoji(name), color];
   }
 
   const EXPENSE_SELECT = `SELECT e.id, e.date, e.amount_cents / 100.0 AS amount, e.category_id, e.note, e.paid_by,

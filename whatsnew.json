@@ -1,4 +1,7 @@
 {
+  "0.13.0": [
+    "Al crear una categoría nueva, el emoji se elige solo según el nombre (se puede cambiar)."
+  ],
   "0.12.0": [
     "En Gastos se puede filtrar por quién pagó: todos, uno o el otro."
   ],

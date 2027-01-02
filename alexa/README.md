@@ -39,6 +39,9 @@ Every request is checked in `alexa.js` before anything runs:
    own**, template **Start from scratch**.
 2. **Build → Interaction Model → JSON Editor**: paste `interactionModels/es-US.json` (or the locale you picked),
    **Save**, **Build skill**. `node alexa/build-model.mjs` regenerates those files after changing the phrases.
+   The household's own categories go in `alexa/categories.local.json` (gitignored:
+   `{"remove": ["Chicos"], "add": [["Name", ["synonym"]]]}`); with it, the script writes `interactionModels/<locale>.local.json`
+   instead, also gitignored, and that is the one to paste.
 3. **Build → Endpoint**: HTTPS, default region `https://<public hostname>/alexa`, certificate option "My development
    endpoint is a sub-domain of a domain that has a wildcard certificate from a certificate authority" (the
    Cloudflare edge certificate). Save.

@@ -45,7 +45,9 @@ home network ──HTTP──> nginx casa.lan :80 (LAN allow list) ──┘
 - `expenses`: date, amount, category, note, `paid_by` (who paid, used for the 50/50 balance), `created_by`, and
   `details` (JSON) when the category is a service.
 - `categories`: name, emoji, color and `service` (luz/gas/agua or null). One that has expenses is archived instead of
-  deleted. They are edited from Ajustes or straight from the expense form (`editCategory` / `manageCategories`).
+  deleted. They are edited from Ajustes or straight from the expense form (`editCategory` / `manageCategories`). A new one gets
+  its emoji from its name (`guessEmoji` in `public/lib.js`) until the user picks one; the server does the same when the
+  emoji comes empty or as the 🏷️ tag.
 - **Service categories (Luz, Gas, Agua)** ask for the bill's details in the form: period (required), due date,
   consumption, fixed and variable charge, IVA, municipal, ARBA/provincial and other taxes, and the R tariff for luz.
   Saving mirrors the expense into `bills` as `manual-<expenseId>` (`syncBill` in `server.js`) with the same row
